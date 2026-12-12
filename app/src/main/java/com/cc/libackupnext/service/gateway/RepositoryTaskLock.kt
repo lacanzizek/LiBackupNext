@@ -54,6 +54,9 @@ class RepositoryTaskLock {
         internal var closed: Boolean = false
             private set
 
+        @Synchronized
+        internal fun isClosed(): Boolean = closed
+
         /** Explicitly authorize preference mutations after configuration verification. */
         fun <T> commit(block: () -> T): T = owner.commit(this, mode, block)
 
@@ -61,7 +64,7 @@ class RepositoryTaskLock {
     }
 
     private fun <T> commit(lease: Lease, mode: Mode, block: () -> T): T = synchronized(monitor) {
-            if (lease.closed) throw IllegalStateException("仓库锁租约已关闭")
+        check(!lease.isClosed()) { "仓库锁租约已关闭" }
         check(mode == Mode.CONFIGURATION) { "任务租约不能提交配置" }
         check(held?.token === lease.token && held?.mode == Mode.CONFIGURATION) { "配置锁租约已失效" }
         check(commitThread == null) { "配置提交不可重入" }

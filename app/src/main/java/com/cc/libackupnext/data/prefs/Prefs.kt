@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.StateFlow
  * 但没有任何理由能读到密码。单独一个接口，让 UI 层在类型上就拿不到凭据。
  */
 interface RepoDisplay {
+    val activeAccountId: String
+    val activeAccountName: String
+    val accountSummaries: List<com.cc.libackupnext.data.BackupAccountSummary>
 
     /** 已初始化成功的仓库位置：本地文件系统路径，或逻辑标识 `remote:<id>:<path>`。 */
     val location: String
