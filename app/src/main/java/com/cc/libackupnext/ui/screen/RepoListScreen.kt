@@ -190,7 +190,7 @@ fun RepoListScreen(
                             } finally { accountBusy = false }
                         }
                     }
-
+                )
             }
             items(repos, key = { it.location }) { record ->
                 RepoCard(
