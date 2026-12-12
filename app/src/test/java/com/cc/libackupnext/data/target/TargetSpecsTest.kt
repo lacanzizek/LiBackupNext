@@ -166,7 +166,7 @@ class TargetSpecsTest {
     fun `Wi-Fi 和联系人用不同的量词`() {
         val counts = mapOf(SnapshotKind.WIFI to 12, SnapshotKind.CONTACTS to 34)
 
-        assertEquals("已保存 12 个", TargetSpecs.of(BackupTarget.WIFI).countText(counts))
+        assertEquals("12 个网络", TargetSpecs.of(BackupTarget.WIFI).countText(counts))
         assertEquals("共 34 个", TargetSpecs.of(BackupTarget.CONTACTS).countText(counts))
     }
 
