@@ -36,7 +36,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y python3-pyftpdlib python3-openssl restic
           cd app/librclone
-          go test -mod=readonly ./...
+          # rclone-patch contains an overlay file, not a standalone Go package.
+          go test -mod=readonly .
           go test -mod=readonly -c -o /tmp/librclone-ftp.test .
           cd ../..
           /usr/bin/python3 scripts/test-ftp-backend.py --rpc-executable /tmp/librclone-ftp.test
