@@ -98,6 +98,7 @@ import com.cc.libackupnext.ui.di.LocalRepoWriter
 import com.cc.libackupnext.ui.di.LocalRestoreUseCase
 import com.cc.libackupnext.ui.dialog.AddToBlocklistDialog
 import com.cc.libackupnext.ui.dialog.BackupHelpDialog
+import com.cc.libackupnext.ui.dialog.BackupDestinationDialog
 import com.cc.libackupnext.ui.dialog.BackupProgressDialog
 import com.cc.libackupnext.ui.dialog.EditTagsDialog
 import com.cc.libackupnext.ui.dialog.ProgressSection
@@ -213,6 +214,7 @@ fun BackupBatchScreen(
     var connectionInterrupted by remember { mutableStateOf(false) }
     /** 这一批恢复写了 SSAID：完成文案要补一句「重启后生效」。 */
     var ssaidRebootNeeded by remember { mutableStateOf(false) }
+    var showDestinationPicker by remember { mutableStateOf(false) }
 
     // 删除 / 覆盖备份要双击确认
     val doubleClickGuard = rememberDoubleClickGuard()
@@ -607,6 +609,8 @@ fun BackupBatchScreen(
         )
 
         scope.launch {
+            val lease = com.cc.libackupnext.service.gateway.RepositoryTaskLock.shared.tryAcquire()
+                ?: run { running = false; showProgress = false; AppLog.toastOnMain("仓库正在忙，请稍后重试"); return@launch }
             var failed = 0
             var aborted = false
             // 未完成清单：每成功一项就划掉，失败和没跑到的原样留着
@@ -684,6 +688,7 @@ fun BackupBatchScreen(
             } finally {
                 // 停批 / 页面销毁时也要把最终剩余清单写回，tab 页的「继续未完成」才能拿到
                 viewModel.updatePendingItems(remaining.toList())
+                lease.close()
                 // 宿主销毁（转屏 / 切深色模式）会把 scope 一起取消，
                 // 已经备份成功的那些应用仍然需要这份 apk，收尾不能跟着丢
                 if (onFinished != null) {
@@ -725,7 +730,6 @@ fun BackupBatchScreen(
         // 整批共用一个批次标识：仓库只打开一次（scrypt + 读索引 563ms）。
         // 重试沿用同一个值，中途已写入的快照和补齐的快照时间戳相同，不会多出一条备份。
         val batchId = operationId.toString()
-
         runBatch(
             title = "正在备份",
             doneTitle = "备份成功",
@@ -1095,12 +1099,29 @@ fun BackupBatchScreen(
                 mode = mode,
                 actionableCount = actionableCount,
                 running = running,
-                onCreate = { if (doubleClickGuard.consume("create")) startCreate() },
+                onCreate = {
+                    if (doubleClickGuard.consume("create")) {
+                        if (mode == BackupBatchMode.CREATE) showDestinationPicker = true else startCreate()
+                    }
+                },
                 onDelete = { if (doubleClickGuard.consume("delete")) startDelete() },
                 onOverwrite = { if (doubleClickGuard.consume("overwrite")) startOverwrite() },
                 onRestore = { if (doubleClickGuard.consume("restore")) startRestore() }
             )
         }
+    }
+
+    if (showDestinationPicker) {
+        BackupDestinationDialog(
+            onDismiss = { showDestinationPicker = false },
+            onSelected = {
+                showDestinationPicker = false
+                viewModel.clearPending()
+                viewModel.refreshBackupInfo()
+                reloadKey++
+                AppLog.toastOnMain("已切换备份目标，请再次点击「备份」开始")
+            }
+        )
     }
 
     if (showProgress) {

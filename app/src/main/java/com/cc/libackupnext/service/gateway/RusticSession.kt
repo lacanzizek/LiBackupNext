@@ -49,6 +49,15 @@ internal class RusticSession(
     private var credentialVersion = 0L
     private var injectedBinder: IBinder? = null
     private var injectedVersion = -1L
+    private var injectedSignature: CredentialSignature? = null
+
+    private data class CredentialSignature(
+        val accountId: String,
+        val location: String,
+        val password: String,
+        val options: String,
+        val remoteRepos: List<com.cc.libackupnext.data.RemoteRepo>,
+    )
 
     /** 自身 Application：取 cacheDir / 自身 APK 路径用，不读全局单例。 */
     val application: Application get() = app
@@ -76,9 +85,16 @@ internal class RusticSession(
         val remoteRepo = if (repoPrefs.isRemote) repoPrefs.remoteConfigFor(repoPath) else null
 
         val service = binder()
+        val signature = CredentialSignature(
+            accountId = repoPrefs.activeAccountId,
+            location = repoPath,
+            password = repoPassword,
+            options = repoOptions,
+            remoteRepos = repoPrefs.remoteRepos
+        )
         credentialLock.withLock {
             val binder = service.asBinder()
-            if (injectedBinder !== binder || injectedVersion != credentialVersion) {
+            if (injectedBinder !== binder || injectedVersion != credentialVersion || injectedSignature != signature) {
                 // 只记「注入了凭据」，绝不能把密码写进日志
                 AppLog.i(TAG, "绑定 root 服务，注入仓库凭据")
                 // rest_url 由 rclone 临时起 serve 取回，含随机 token，绝不落盘。
@@ -98,6 +114,7 @@ internal class RusticSession(
                 service.setRepo(repoPath, repoPassword, options)
                 injectedBinder = binder
                 injectedVersion = credentialVersion
+                injectedSignature = signature
             }
         }
         return service

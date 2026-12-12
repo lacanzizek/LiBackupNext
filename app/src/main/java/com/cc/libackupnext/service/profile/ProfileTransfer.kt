@@ -16,6 +16,7 @@ import com.cc.libackupnext.data.prefs.BlocklistPrefs
 import com.cc.libackupnext.data.prefs.RepoPrefs
 import com.cc.libackupnext.data.prefs.ViewPrefs
 import com.cc.libackupnext.data.protocol.LocalProtocol
+import com.cc.libackupnext.service.gateway.RepositoryTaskLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -71,7 +72,8 @@ class PrefsProfileTransfer(
     private val blocklistPrefs: BlocklistPrefs,
     private val viewPrefs: ViewPrefs,
     private val backupPrefs: BackupPrefs,
-    private val repoPrefs: RepoPrefs
+    private val repoPrefs: RepoPrefs,
+    private val repositoryTaskLock: RepositoryTaskLock
 ) : ProfileTransfer {
 
     override suspend fun export(uri: Uri, password: CharArray): Result<Unit> = runCatching {
@@ -116,22 +118,17 @@ class PrefsProfileTransfer(
 
     override suspend fun apply(profile: ProfileDto): Result<Unit> = runCatching {
         withContext(Dispatchers.IO) {
-            // 两个 replace 都是一次写盘、一次发值：不会先清空再涨回来
-            appTagsPrefs.replace(profile.tags)
-            blocklistPrefs.replace(profile.blocklist)
-            writeSettings(profile.settings)
-
-            val restoredAccounts = profile.accounts.map { it.toModel() }.ifEmpty {
-                val legacyRepos = profile.repos.map { it.toSavedRepo() }
-                listOf(BackupAccount(
-                    ProfileAccounts.DEFAULT_ACCOUNT_ID,
-                    ProfileAccounts.DEFAULT_ACCOUNT_NAME,
-                    legacyRepos,
-                    legacyRepos.firstOrNull()?.location.orEmpty()
-                ))
-            }
-            check(repoPrefs.replaceAccounts(restoredAccounts, profile.activeAccountId)) {
-                "账户包中存在重复账户、缺失活动账户或无效的默认仓库"
+            // Validate/migrate the entire payload before the first setting is changed.
+            val normalized = ProfileAccounts.normalize(profile)
+                ?: error("账户包结构无效，未应用任何设置")
+            repositoryTaskLock.mutate {
+                val restoredAccounts = normalized.accounts.map { it.toModel() }
+                check(repoPrefs.replaceAccounts(restoredAccounts, normalized.activeAccountId)) {
+                    "账户包中存在重复账户、缺失活动账户或无效的默认仓库"
+                }
+                appTagsPrefs.replace(normalized.tags)
+                blocklistPrefs.replace(normalized.blocklist)
+                writeSettings(normalized.settings)
             }
         }
     }

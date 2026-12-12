@@ -176,7 +176,7 @@ class ProfileCodecTest {
                 "checkUpdateOnLaunch":true,"verboseLog":false
               },
               "repos": [
-                {"id":"home","name":"家里","protocol":"ftp","path":"remote:home:repo",
+                {"id":"home","name":"家里","protocol":"ftp","path":"repo",
                  "values":{"host":"ftp.example"},"password":"repo-secret"}
               ]
             }
@@ -188,12 +188,13 @@ class ProfileCodecTest {
         assertEquals("默认账户", restored.accounts.single().name)
         assertEquals("repo-secret", restored.accounts.single().repos.single().password)
         assertEquals("remote:home:repo", restored.accounts.single().defaultLocation)
+        assertEquals("repo", restored.accounts.single().repos.single().path)
     }
 
     @Test
     fun `多账户及本地云端仓库原样往返且凭据在同一账户`() {
         val cloud = ProfileRepoDto(
-            id = "cloud-1", name = "FTPS", protocol = "ftp", path = "remote:cloud-1:repo",
+            id = "cloud-1", name = "FTPS", protocol = "ftp", path = "repo",
             values = mapOf("host" to "ftps.example", "password" to "service-secret"),
             password = "rustic-secret"
         )
@@ -212,6 +213,14 @@ class ProfileCodecTest {
         assertEquals("personal", restored.activeAccountId)
         assertEquals(original.accounts.first().repos, restored.repos)
         assertEquals(local.path, restored.accounts.first().defaultLocation)
+        assertEquals("repo", restored.accounts.first().repos.first().path)
+        assertEquals("remote:cloud-1:repo", com.cc.libackupnext.data.RemoteRepo(
+            id = restored.accounts.first().repos.first().id,
+            name = restored.accounts.first().repos.first().name,
+            protocolKey = restored.accounts.first().repos.first().protocol,
+            path = restored.accounts.first().repos.first().path,
+            values = restored.accounts.first().repos.first().values
+        ).location)
         // ProfileCodec 编码的是加密之前的内存 JSON；实际文件由 ProfileCipher 整体加密。
         assertTrue(text.contains("service-secret"))
     }
@@ -221,6 +230,43 @@ class ProfileCodecTest {
         val invalid = profile(accounts = listOf(ProfileAccountDto(
             id = "personal", name = "个人", repos = emptyList(), defaultLocation = "/missing"
         )), activeAccountId = "personal")
+        val decoded = decode(ProfileCodec.encode(invalid))
+        assertTrue(decoded is ProfileDecode.Failed)
+        assertEquals(ProfileError.INCOMPLETE, (decoded as ProfileDecode.Failed).error)
+    }
+
+    @Test
+    fun `远程路径保存相对路径默认位置使用逻辑 location`() {
+        val repo = ProfileRepoDto(
+            id = "cloud", name = "Cloud", protocol = "ftp", path = "/backup/repo",
+            values = mapOf("host" to "host.example"), password = "secret"
+        )
+        val profile = profile(accounts = listOf(ProfileAccountDto(
+            id = "a", name = "A", repos = listOf(repo), defaultLocation = "remote:cloud:backup/repo"
+        )), activeAccountId = "a")
+        val decoded = decode(ProfileCodec.encode(profile))
+        assertTrue(decoded is ProfileDecode.Ok)
+        assertEquals("/backup/repo", (decoded as ProfileDecode.Ok).profile.accounts.single().repos.single().path)
+        assertEquals("remote:cloud:backup/repo", decoded.profile.accounts.single().defaultLocation)
+    }
+
+    @Test
+    fun `远程 path 不能误用逻辑 location`() {
+        val repo = ProfileRepoDto("cloud", "Cloud", "ftp", "backup/repo", emptyMap(), "secret")
+        val invalid = profile(accounts = listOf(ProfileAccountDto(
+            id = "a", name = "A", repos = listOf(repo), defaultLocation = "backup/repo"
+        )), activeAccountId = "a")
+        val decoded = decode(ProfileCodec.encode(invalid))
+        assertTrue(decoded is ProfileDecode.Failed)
+        assertEquals(ProfileError.INCOMPLETE, (decoded as ProfileDecode.Failed).error)
+    }
+
+    @Test
+    fun `重复账户仓库位置拒绝整个迁移文件`() {
+        val repo = ProfileRepoDto("local", "Local", "local", "/backup", emptyMap(), "secret")
+        val invalid = profile(accounts = listOf(ProfileAccountDto(
+            id = "a", name = "A", repos = listOf(repo, repo)
+        )), activeAccountId = "a")
         val decoded = decode(ProfileCodec.encode(invalid))
         assertTrue(decoded is ProfileDecode.Failed)
         assertEquals(ProfileError.INCOMPLETE, (decoded as ProfileDecode.Failed).error)

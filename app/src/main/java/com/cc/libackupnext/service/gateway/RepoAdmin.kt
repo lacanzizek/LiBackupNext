@@ -53,6 +53,14 @@ interface RepoAdmin {
 
     fun invalidateCredentials()
 
+    fun accountSummaries(): List<com.cc.libackupnext.data.BackupAccountSummary>
+    fun destinations(): List<com.cc.libackupnext.data.BackupDestination>
+    fun createAccount(name: String): Result<Unit>
+    fun renameAccount(id: String, name: String): Result<Unit>
+    fun deleteAccount(id: String): Result<Unit>
+    fun selectAccount(id: String): Boolean
+    suspend fun selectDestination(accountId: String, location: String): Result<Unit>
+
     /** 从「已添加仓库」清单里移除一条（含密码），不动仓库里的备份数据。 */
     fun removeSavedRepo(location: String)
 

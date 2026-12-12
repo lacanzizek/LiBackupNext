@@ -96,12 +96,14 @@ class AppContainer(private val app: Application) {
     /** 标签：列表过滤、批量改标签、详情页展示都走它。 */
     val appTags: AppTags by lazy { PrefsAppTags(appTagsPrefs) }
 
+    private val repositoryTaskLock by lazy { com.cc.libackupnext.service.gateway.RepositoryTaskLock.shared }
+
     /**
-     * 配置的导出 / 恢复（标签 + 黑名单 + 设置）。
+     * 配置的导出 / 恢复（标签 + 黑名单 + 设置 + 可迁移账户）。
      */
     val profileTransfer: ProfileTransfer by lazy {
         PrefsProfileTransfer(
-            app, appTagsPrefs, blocklistPrefs, viewPrefs, backupPrefs, repoPrefs
+            app, appTagsPrefs, blocklistPrefs, viewPrefs, backupPrefs, repoPrefs, repositoryTaskLock
         )
     }
 
@@ -121,7 +123,7 @@ class AppContainer(private val app: Application) {
     val device: DeviceGateway by lazy { RootDeviceGateway() }
 
     /** 仓库生命周期（初始化 / 切换 / 编辑）。 */
-    val admin: RepoAdmin by lazy { RusticAdminGateway(session, repoPrefs) }
+    val admin: RepoAdmin by lazy { RusticAdminGateway(session, repoPrefs, repositoryTaskLock) }
 
     /** 操作进度模型（纯逻辑，无 IO，无状态）。 */
     val planner: OperationPlanner get() = DefaultOperationPlanner

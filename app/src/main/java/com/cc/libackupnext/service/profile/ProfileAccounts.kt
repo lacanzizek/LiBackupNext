@@ -41,5 +41,9 @@ object ProfileAccounts {
         )
     }
 
-    private fun repoLocation(repo: com.cc.libackupnext.data.json.ProfileRepoDto): String = repo.path
+    private fun repoLocation(repo: com.cc.libackupnext.data.json.ProfileRepoDto): String =
+        com.cc.libackupnext.data.RemoteRepo(
+            id = repo.id, name = repo.name, protocolKey = repo.protocol,
+            path = repo.path, values = repo.values
+        ).location
 }
