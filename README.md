@@ -2,7 +2,7 @@
 
 一个基于 [rustic](https://github.com/rustic-rs/rustic) 的 Android 应用与数据备份工具。
 需要 **root**，支持整应用备份、批量操作、多用户和增量去重；仓库可以放在本地目录，
-也可以放在 WebDAV / SFTP / SMB 远程服务上。
+也可以放在 WebDAV / FTP（FTPS）/ SFTP / SMB 远程服务上。
 
 ## 特性
 
@@ -16,7 +16,7 @@
 **仓库与操作**
 
 - **增量去重**：rustic 的内容寻址存储，重复数据只存一份，重复备份只写变化的部分
-- **多仓库**：本地 / WebDAV / SFTP / SMB
+- **多仓库**：本地 / WebDAV / FTP（显式或隐式 FTPS）/ SFTP / SMB
 - **批量操作**：一次备份 / 恢复 / 覆盖 / 删除多个目标，支持按版本变化筛选；中断后可以「继续未完成」续批
 - **多用户**：备份 / 恢复指定 Android 用户（工作资料、分身）；备份前 SIGSTOP 暂停应用，恢复前 force-stop
 - **应用操作**：强停、冻结 / 解冻、清空数据、卸载、开关 Wi-Fi
@@ -47,7 +47,7 @@
         │                ▼
         │          librclone.so（Go 版精简 rclone，进程内 RC：列目录 / serve restic）
         ▼                │
-  本地仓库目录       serve restic：127.0.0.1 随机端口 + token（连 WebDAV / SFTP / SMB）
+  本地仓库目录       serve restic：127.0.0.1 随机端口 + token（连 WebDAV / FTP/FTPS / SFTP / SMB）
      rustic_core + rustic_backend（rest feature，远程时用 rest_url）
 ```
 
@@ -86,7 +86,7 @@ cargo install cargo-ndk
 - `-PrustAbis` 默认 `arm64-v8a,x86_64`；debug 带 x86_64，release 的 `abiFilters` 只留 arm64-v8a。环境变量 `CARGO` / `GO` / `ANDROID_NDK_HOME` / `GOPROXY` 可覆盖工具路径。
 - `BuildConfig` 写入 `APP_VERSION`（更新检查用）以及从 Cargo.toml 读出的 `RUSTIC_CORE_VERSION` / `RUSTIC_BACKEND_VERSION`（设置页展示）。
 - `scripts/build-librclone.sh` 用于单独重编某个 ABI 排错，`scripts/dedupe-hardlinks.sh` 用于修复早期版本恢复时丢失的硬链接；`.github/workflows/release.yml` 打 tag 自动构建、签名并发 Release。
-- **体积优化**：release 用 fat LTO + `opt-level="s"` + `panic=abort` + strip，Go 侧 `-trimpath -ldflags="-s -w"`，rclone 只注册 `local/webdav/sftp/smb` 与 `serve restic`（29MB → 约 19MB）；APK 排除多余的 `.so` / `.h`，`useLegacyPackaging` 压缩 so 与 dex，资源裁剪但不混淆。
+- **体积优化**：release 用 fat LTO + `opt-level="s"` + `panic=abort` + strip，Go 侧 `-trimpath -ldflags="-s -w"`，rclone 只注册 `local/webdav/ftp/sftp/smb` 与 `serve restic`（实际体积以构建结果为准）；APK 排除多余的 `.so` / `.h`，`useLegacyPackaging` 压缩 so 与 dex，资源裁剪但不混淆。
 
 ## 仓库结构
 
@@ -105,7 +105,7 @@ app/
   src/main/rust_bridge/   Rust virtual workspace
     rustic_bridge/        JNI：快照 CRUD / prune / restore（rustic_core + rustic_backend）
     rclone_bridge/        JNI：目录浏览、serve restic 启停，dlopen librclone.so
-  librclone/       Go 精简版 rclone（main.go + go.mod），编成 c-shared 库
+  librclone/       Go 精简版 rclone（main.go + go.mod + FTP 后端集成测试），编成 c-shared 库
   src/main/jniLibs/  native 构建产物（gitignore）
 hidden-api/        隐藏 API 的编译期 stub（compileOnly，不进 APK）
 scripts/           构建 / 修复脚本
@@ -140,7 +140,7 @@ scripts/           构建 / 修复脚本
 | 组件 | 版本 / 用途 |
 |---|---|
 | [rustic_core](https://github.com/rustic-rs/rustic) / rustic_backend | 0.13.0 / 0.7.0（`rest` feature）：仓库格式与备份引擎，RestBackend 用来访问远程 |
-| [rclone](https://github.com/rclone/rclone) | v1.76.0（Go 1.26）：精简成进程内 RC 库，只留四个后端 + `serve restic` |
+| [rclone](https://github.com/rclone/rclone) | v1.76.0（Go 1.26）：精简成进程内 RC 库，保留 `local/webdav/ftp/sftp/smb` 与 `serve restic` |
 | [libsu](https://github.com/topjohnwu/libsu) | 6.0.0：`RootService` 绑定与断线重连 |
 | [Refine](https://github.com/RikkaW/Refine) | 4.4.0 + `:hidden-api` stub：隐藏 API 访问 |
 | [rikkax.parcelablelist](https://github.com/RikkaW/ParcelableList) | 2.0.1：AIDL 传 Parcelable 列表 |

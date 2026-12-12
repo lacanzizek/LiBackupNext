@@ -1,6 +1,6 @@
 // 精简版 librclone：把 rclone 编成进程内调用的 C 共享库。
 //
-// 只注册 WebDAV / SFTP / SMB 三个后端，以及本项目需要的 RC 端点：
+// 只注册 local / WebDAV / FTP（含 FTPS）/ SFTP / SMB 后端，以及本项目需要的 RC 端点：
 //   - cmd/serve + cmd/serve/restic → serve/start type=restic、serve/stop、serve/list
 //   - fs/operations                 → operations/list、operations/mkdir
 //
@@ -27,6 +27,7 @@ import (
 	rclonelog "github.com/rclone/rclone/fs/log"
 	"github.com/rclone/rclone/librclone/librclone"
 
+	_ "github.com/rclone/rclone/backend/ftp"
 	_ "github.com/rclone/rclone/backend/local"
 	_ "github.com/rclone/rclone/backend/sftp"
 	_ "github.com/rclone/rclone/backend/smb"

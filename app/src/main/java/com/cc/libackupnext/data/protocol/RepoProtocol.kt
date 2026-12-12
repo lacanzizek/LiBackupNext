@@ -108,6 +108,7 @@ object RepoProtocols {
     val all: List<RepoProtocol> = listOf(
         LocalProtocol,
         WebDavProtocol,
+        FtpProtocol,
         SftpProtocol,
         SmbProtocol
     )
