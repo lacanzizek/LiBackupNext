@@ -56,6 +56,7 @@ import com.cc.libackupnext.ui.di.LocalRepoAdmin
 import com.cc.libackupnext.ui.dialog.ProfileMode
 import com.cc.libackupnext.ui.dialog.ProfileTransferDialog
 import com.cc.libackupnext.ui.form.RepoSetupForm
+import com.cc.libackupnext.ui.form.RepoPasswordInput
 import com.cc.libackupnext.ui.theme.WelcomeSectionEnter
 import com.cc.libackupnext.ui.theme.WelcomeSectionExit
 import com.cc.libackupnext.ui.theme.rootCardGrantedBackground
@@ -101,6 +102,8 @@ fun WelcomeScreen(
     // 测试连接失败的原因：内联显示在表单下方，不再用 Toast
     var testError by remember { mutableStateOf<String?>(null) }
     var confirmPassword by remember { mutableStateOf("") }
+    var noPassword by remember { mutableStateOf(false) }
+    val passwordInput = RepoPasswordInput(rusticPassword, confirmPassword, noPassword)
     val isLocal = repo.protocol.isLocal
 
     // 窗口内的两页：0 = 配置仓库，1 = 导入配置。跟手滑动，和底栏页签同一套 Pager
@@ -377,6 +380,11 @@ fun WelcomeScreen(
                                                 confirmPassword = it
                                                 testError = null
                                             },
+                                            noPassword = noPassword,
+                                            onNoPasswordChange = {
+                                                noPassword = it
+                                                testError = null
+                                            },
                                             enabled = rusticEnabled && !isInitializing,
                                             onPickFolder = {
                                                 onOpenFolderPicker(
@@ -405,24 +413,33 @@ fun WelcomeScreen(
                                             onConnectedAction = { action -> runWhenConnected(action) },
                                             isTesting = testing,
                                             onInit = {
+                                                if (!passwordInput.canSubmit(
+                                                        repo, rusticEnabled, isInitializing || testing
+                                                    )) return@RepoSetupForm
                                                 testError = null
                                                 if (isLocal) {
                                                     onInitRusticRepo(
                                                         repo.path,
-                                                        rusticPassword,
+                                                        passwordInput.effectivePassword,
                                                         null,
                                                         false
                                                     )
                                                 } else {
                                                     onInitRusticRepo(
                                                         repo.location,
-                                                        rusticPassword,
+                                                        passwordInput.effectivePassword,
                                                         repo,
                                                         false
                                                     )
                                                 }
                                             }
                                         )
+
+                                        if (!hasRoot) {
+                                            Text("请先获取 Root 权限（本地和远程仓库均需要）",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.error)
+                                        }
 
                                         // 测试连接失败：和初始化失败一样留在表单里，错误原文已由 service 层精简
                                         testError?.let { message ->
@@ -565,6 +582,7 @@ fun WelcomeScreen(
                 repo = restored
                 onRusticPasswordChange(dto.password)
                 confirmPassword = dto.password
+                noPassword = RepoPasswordInput.defaultsToNoPassword(dto.password)
                 if (restored.protocol.isLocal) onRusticPathChange(restored.path)
                 testError = null
 

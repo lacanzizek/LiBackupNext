@@ -56,6 +56,8 @@ fun RepoSetupForm(
     onPasswordChange: (String) -> Unit,
     confirmPassword: String,
     onConfirmPasswordChange: (String) -> Unit,
+    noPassword: Boolean,
+    onNoPasswordChange: (Boolean) -> Unit,
     enabled: Boolean,
     onPickFolder: () -> Unit,
     onBrowseRemotePath: () -> Unit,
@@ -71,7 +73,8 @@ fun RepoSetupForm(
     var showProtocols by remember { mutableStateOf(false) }
     val protocol = repo.protocol
     val isLocal = protocol.isLocal
-    val passwordsMatch = password == confirmPassword
+    val passwordInput = RepoPasswordInput(password, confirmPassword, noPassword)
+    val canSubmit = passwordInput.canSubmit(repo, enabled, isTesting)
 
     Column(modifier = modifier.fillMaxWidth()) {
         // 服务协议 + 名称：本地和远程共用这一行
@@ -200,15 +203,28 @@ fun RepoSetupForm(
         }
 
         Spacer(Modifier.height(10.dp))
-        RepoPasswordField(password, onPasswordChange, enabled)
-        Spacer(Modifier.height(10.dp))
-        RepoPasswordField(
-            confirmPassword,
-            onConfirmPasswordChange,
-            enabled,
-            label = "确认 rustic 仓库密码"
-        )
-        if (confirmPassword.isNotEmpty() && confirmPassword != password) {
+        FieldSurface(
+            label = "rustic 仓库密码",
+            enabled = enabled,
+            onClick = { onNoPasswordChange(!noPassword) },
+            trailing = {
+                Switch(checked = noPassword, onCheckedChange = onNoPasswordChange, enabled = enabled)
+            }
+        ) {
+            Text("无需仓库密码", style = MaterialTheme.typography.bodyLarge)
+        }
+        if (!noPassword) {
+            Spacer(Modifier.height(10.dp))
+            RepoPasswordField(password, onPasswordChange, enabled)
+            Spacer(Modifier.height(10.dp))
+            RepoPasswordField(
+                confirmPassword,
+                onConfirmPasswordChange,
+                enabled,
+                label = "确认 rustic 仓库密码"
+            )
+        }
+        if (!noPassword && confirmPassword.isNotEmpty() && !passwordInput.passwordsMatch) {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "两次输入的密码不一致",
@@ -218,7 +234,20 @@ fun RepoSetupForm(
             )
         }
         Spacer(Modifier.height(6.dp))
-        PasswordWarning()
+        PasswordWarning(
+            if (noPassword) "使用空密码，并非关闭加密：仓库仍加密，但任何拿到仓库的人都能读取。不会移除已有仓库密码；有密码的仓库仍须使用原密码。"
+            else "请妥善保管仓库密码。有密码的仓库须输入原密码；也可选择「无需仓库密码」使用空密码（并非关闭加密）。"
+        )
+        val prerequisiteHint = when {
+            isLocal && repo.path.isBlank() -> "请先选择仓库目录"
+            !isLocal && !repo.isComplete() -> "请先填完远程服务地址和所需凭据"
+            !isLocal && repo.path.isBlank() -> "请先选择远程路径"
+            else -> null
+        }
+        prerequisiteHint?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
 
         if (showActions) {
             Spacer(Modifier.height(12.dp))
@@ -226,7 +255,7 @@ fun RepoSetupForm(
             if (isLocal) {
                 Button(
                     onClick = onInit,
-                    enabled = enabled && repo.canInit() && passwordsMatch && !isTesting,
+                    enabled = canSubmit,
                     modifier = Modifier.fillMaxWidth(),
                     shape = actionShape
                 ) { Text("初始化仓库") }
@@ -244,7 +273,7 @@ fun RepoSetupForm(
                     ) { Text(if (isTesting) "测试中…" else "测试连接") }
                     Button(
                         onClick = onInit,
-                        enabled = enabled && repo.canInit() && passwordsMatch && !isTesting,
+                        enabled = canSubmit,
                         modifier = Modifier.weight(1f),
                         shape = actionShape
                     ) { Text("初始化仓库") }
