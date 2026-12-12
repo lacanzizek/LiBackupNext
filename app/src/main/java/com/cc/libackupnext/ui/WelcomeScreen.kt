@@ -57,6 +57,7 @@ import com.cc.libackupnext.ui.dialog.ProfileMode
 import com.cc.libackupnext.ui.dialog.ProfileTransferDialog
 import com.cc.libackupnext.ui.form.RepoSetupForm
 import com.cc.libackupnext.ui.form.RepoPasswordInput
+import com.cc.libackupnext.ui.form.RepoPasswordMode
 import com.cc.libackupnext.ui.theme.WelcomeSectionEnter
 import com.cc.libackupnext.ui.theme.WelcomeSectionExit
 import com.cc.libackupnext.ui.theme.rootCardGrantedBackground
@@ -81,7 +82,7 @@ fun WelcomeScreen(
     onRusticPasswordChange: (String) -> Unit,
     onRequestRoot: () -> Unit,
     /** 位置 / 仓库密码 / 远程配置（本地页传 null）；后端选项由业务层派生。 */
-    onInitRusticRepo: (String, String, RemoteRepo?, Boolean) -> Unit,
+    onInitRusticRepo: (String, String, RemoteRepo?, Boolean, Boolean) -> Unit,
     /** 打开通用全屏文件夹选择弹窗；选中的路径回填到当前表单。 */
     onOpenFolderPicker: (FolderPickerLauncher) -> Unit,
     onEnterApp: () -> Unit,
@@ -102,8 +103,8 @@ fun WelcomeScreen(
     // 测试连接失败的原因：内联显示在表单下方，不再用 Toast
     var testError by remember { mutableStateOf<String?>(null) }
     var confirmPassword by remember { mutableStateOf("") }
-    var noPassword by remember { mutableStateOf(false) }
-    val passwordInput = RepoPasswordInput(rusticPassword, confirmPassword, noPassword)
+    var passwordMode by remember { mutableStateOf(RepoPasswordMode.PUBLIC_DEFAULT) }
+    val passwordInput = RepoPasswordInput(rusticPassword, confirmPassword, passwordMode)
     val isLocal = repo.protocol.isLocal
 
     // 窗口内的两页：0 = 配置仓库，1 = 导入配置。跟手滑动，和底栏页签同一套 Pager
@@ -380,9 +381,9 @@ fun WelcomeScreen(
                                                 confirmPassword = it
                                                 testError = null
                                             },
-                                            noPassword = noPassword,
-                                            onNoPasswordChange = {
-                                                noPassword = it
+                                            passwordMode = passwordMode,
+                                            onPasswordModeChange = {
+                                                passwordMode = it
                                                 testError = null
                                             },
                                             enabled = rusticEnabled && !isInitializing,
@@ -422,14 +423,16 @@ fun WelcomeScreen(
                                                         repo.path,
                                                         passwordInput.effectivePassword,
                                                         null,
-                                                        false
+                                                        false,
+                                                        passwordInput.allowCreate
                                                     )
                                                 } else {
                                                     onInitRusticRepo(
                                                         repo.location,
                                                         passwordInput.effectivePassword,
                                                         repo,
-                                                        false
+                                                        false,
+                                                        passwordInput.allowCreate
                                                     )
                                                 }
                                             }
@@ -582,7 +585,7 @@ fun WelcomeScreen(
                 repo = restored
                 onRusticPasswordChange(dto.password)
                 confirmPassword = dto.password
-                noPassword = RepoPasswordInput.defaultsToNoPassword(dto.password)
+                passwordMode = RepoPasswordInput.modeForSavedPassword(dto.password)
                 if (restored.protocol.isLocal) onRusticPathChange(restored.path)
                 testError = null
 
@@ -590,7 +593,8 @@ fun WelcomeScreen(
                     if (restored.protocol.isLocal) restored.path else restored.location,
                     dto.password,
                     if (restored.protocol.isLocal) null else restored,
-                    true
+                    true,
+                    false
                 )
             },
             onDismiss = { importUri = null },

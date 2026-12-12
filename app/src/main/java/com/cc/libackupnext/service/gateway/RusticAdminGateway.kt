@@ -74,10 +74,10 @@ internal class RusticAdminGateway(
         }
     }
 
-    override suspend fun initRepository(path: String, password: String, options: String, remote: com.cc.libackupnext.data.RemoteRepo?, switching: Boolean): Result<Unit> =
+    override suspend fun initRepository(path: String, password: String, options: String, remote: com.cc.libackupnext.data.RemoteRepo?, switching: Boolean, allowCreate: Boolean): Result<Unit> =
         configResult { lease ->
             require(path.isNotBlank()) { "请先选择仓库目录" }
-            val result = verifyRepository(path, password, options, allowInit = !switching)
+            val result = verifyRepository(path, password, options, allowInit = !switching && allowCreate)
             result.onSuccess {
                 lease.commit { taskLock.mutate {
                     if (!switching) repoPrefs.addSavedRepo(SavedRepo.of(path, password, remote, remote?.name.orEmpty()))
@@ -89,11 +89,11 @@ internal class RusticAdminGateway(
             result
         }
 
-    override suspend fun initRemoteRepository(repo: com.cc.libackupnext.data.RemoteRepo, password: String, switching: Boolean): Result<Unit> =
+    override suspend fun initRemoteRepository(repo: com.cc.libackupnext.data.RemoteRepo, password: String, switching: Boolean, allowCreate: Boolean): Result<Unit> =
         configResult { lease ->
             if (!repo.protocol.isLocal) testConnection(repo).getOrElse { return@configResult Result.failure(it) }
             val options = remoteOptions(repo).getOrElse { return@configResult Result.failure(it) }
-            val result = verifyRepository(repo.location, password, options, !switching)
+            val result = verifyRepository(repo.location, password, options, !switching && allowCreate)
             result.onSuccess { lease.commit { taskLock.mutate {
                 if (!switching) repoPrefs.addSavedRepo(SavedRepo.of(repo.location, password, repo, repo.name))
                 repoPrefs.save(repo.location, password, if (repo.protocol.isLocal) options else RusticSession.EMPTY_REQUEST)
@@ -121,7 +121,7 @@ internal class RusticAdminGateway(
         val remote = form.takeIf { !it.protocol.isLocal }
         val options = remote?.let { remoteOptions(it).getOrElse { e -> return@configResult Result.failure(e) } } ?: RusticSession.EMPTY_REQUEST
         val current = repoPrefs.location == old.location
-        verifyRepository(location, password, options, true).onSuccess {
+        verifyRepository(location, password, options, false).onSuccess {
             lease.commit { taskLock.mutate {
                 repoPrefs.replaceSavedRepo(old.location, SavedRepo.of(location, password, remote, form.name))
                 if (remote != null) syncRemoteRepos(remote)
@@ -147,12 +147,9 @@ internal class RusticAdminGateway(
     private suspend fun verifyRepository(path: String, password: String, options: String, allowInit: Boolean): Result<Unit> {
         try {
             val layout = readLayout(path, options).getOrElse { return Result.failure(it) }
-            val result = when (layout.state) {
-                RepoLayoutState.EMPTY -> if (allowInit) openOrInit(path, password, options, true) else Result.failure(notARepository())
-                RepoLayoutState.COMPLETE -> openOrInit(path, password, options, false)
-                RepoLayoutState.INCOMPLETE -> Result.failure(incompleteRepository())
-            }
-            return result
+            return verifyRepositoryLayout(layout, allowInit,
+                open = { openOrInit(path, password, options, false) },
+                create = { openOrInit(path, password, options, true) })
         } finally {
             // Candidate init/open can alter root-side state even on failure; force next request to inject prefs truth.
             session.invalidateCredentials()
@@ -161,7 +158,12 @@ internal class RusticAdminGateway(
 
     private suspend fun openOrInit(path: String, password: String, options: String, forceInit: Boolean): Result<Unit> {
         val failure = parseRusticReply(session.binder().initRepo(path, password, options, forceInit))
-        return if (failure == null) Result.success(Unit) else Result.failure(session.remote.backendFailure("initRepo", failure))
+        return if (failure == null) Result.success(Unit) else {
+            val readable = if (failure.reason == com.cc.libackupnext.data.FailureReason.PASSWORD)
+                failure.copy(message = "此目录已有受保护仓库，密码不匹配。请选择「连接已有加密仓库（原密码）」并输入原密码；旧版空密码仓库请选择兼容入口。未创建、重置或修改仓库。")
+            else failure
+            Result.failure(session.remote.backendFailure("initRepo", readable))
+        }
     }
 
     private suspend fun readLayout(path: String, options: String): Result<RepoLayout> = try {
@@ -175,6 +177,4 @@ internal class RusticAdminGateway(
         com.cc.libackupnext.service.rclone.RcloneClient.ensureServe(repo).map { com.cc.libackupnext.service.rclone.RemoteBackend.optionsFor(it) }
 
     private fun syncRemoteRepos(repo: com.cc.libackupnext.data.RemoteRepo) { repoPrefs.setRemoteRepos(repoPrefs.remoteRepos.filter { it.id != repo.id } + repo) }
-    private fun incompleteRepository(): Throwable = BackendFailureException(com.cc.libackupnext.data.FailureReason.REPO_INCOMPLETE.text)
-    private fun notARepository(): Throwable = BackendFailureException("这个目录不是 rustic 仓库")
 }

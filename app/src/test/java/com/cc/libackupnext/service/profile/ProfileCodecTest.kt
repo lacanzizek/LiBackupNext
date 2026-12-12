@@ -56,6 +56,15 @@ class ProfileCodecTest {
 
     private fun decode(text: String) = ProfileCodec.decode(text, current)
 
+    @Test fun `all repository password modes survive profile transfer exactly`() {
+        for (password in listOf("anonymous", "", "custom", "  password  ")) {
+            val repo = ProfileRepoDto("local", "Local", "local", "/backup", emptyMap(), password)
+            val original = profile(legacyRepos = listOf(repo))
+            val decoded = decode(ProfileCodec.encode(original)) as ProfileDecode.Ok
+            assertEquals(password, decoded.profile.repos.single().password)
+        }
+    }
+
     // ==================== 正常路径 ====================
 
     @Test

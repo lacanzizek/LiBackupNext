@@ -65,20 +65,20 @@ fun RepoSetupDialog(
     var dialogRepo by remember(editing) {
         mutableStateOf(editing?.toForm() ?: RemoteRepo())
     }
-    // 新增不预填默认密码；编辑仍带出记录里保存的真实密码（不是默认值）
+    // 新增由公开默认模式提供实际密码；编辑保留记录里的原值。
     var dialogPassword by remember(editing) {
         mutableStateOf(editing?.password.orEmpty())
     }
-    // 仅空密码的已存记录默认开启；切换不改写输入，也不更换已有仓库密钥。
-    var noPassword by remember(editing) {
-        mutableStateOf(RepoPasswordInput.defaultsToNoPassword(editing?.password))
+    // 已存记录映射到只连接模式，空密码不能被当成新建默认密码。
+    var passwordMode by remember(editing) {
+        mutableStateOf(RepoPasswordInput.modeForSavedPassword(editing?.password))
     }
-    var dialogConfirmPassword by remember(editing) { mutableStateOf("") }
+    var dialogConfirmPassword by remember(editing) { mutableStateOf(editing?.password.orEmpty()) }
     var isInitializing by remember { mutableStateOf(false) }
     var initError by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     // 按钮置灰和 startInit 的防御共用这一个判定，别两处各写一遍
-    val passwordInput = RepoPasswordInput(dialogPassword, dialogConfirmPassword, noPassword)
+    val passwordInput = RepoPasswordInput(dialogPassword, dialogConfirmPassword, passwordMode)
 
     // 本地目录浏览：先收起本弹窗，关闭时再恢复
     val pickFolder: () -> Unit = {
@@ -132,9 +132,9 @@ fun RepoSetupDialog(
                     admin.updateSavedRepo(editing, dialogRepo, passwordInput.effectivePassword)
 
                 dialogRepo.protocol.isLocal ->
-                    admin.initRepository(dialogRepo.path, passwordInput.effectivePassword)
+                    admin.initRepository(dialogRepo.path, passwordInput.effectivePassword, allowCreate = passwordInput.allowCreate)
 
-                else -> admin.initRemoteRepository(dialogRepo, passwordInput.effectivePassword)
+                else -> admin.initRemoteRepository(dialogRepo, passwordInput.effectivePassword, allowCreate = passwordInput.allowCreate)
             }
             // 先收进度弹窗再回调：onFinished() 会把整个弹窗移出组合
             isInitializing = false
@@ -238,9 +238,9 @@ fun RepoSetupDialog(
                         dialogConfirmPassword = it
                         initError = null
                     },
-                    noPassword = noPassword,
-                    onNoPasswordChange = {
-                        noPassword = it
+                    passwordMode = passwordMode,
+                    onPasswordModeChange = {
+                        passwordMode = it
                         initError = null
                     },
                     enabled = !isInitializing,
@@ -330,7 +330,7 @@ fun RepoSetupDialog(
                 ) { Text("取消") }
                 // 无背景：和取消 / 测试连接同一排文字按钮，路径没选完时置灰
                 TextButton(onClick = submit, enabled = canSubmit) {
-                    Text("初始化")
+                    Text(if (editing != null) "保存" else if (passwordInput.allowCreate) "连接 / 创建" else "连接")
                 }
             }
         }

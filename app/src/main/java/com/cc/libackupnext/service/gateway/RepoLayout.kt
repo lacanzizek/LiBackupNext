@@ -36,3 +36,16 @@ internal enum class RepoLayoutState {
     /** 缺件：只能提示用户 */
     INCOMPLETE
 }
+
+/** A failed open is final: never retry create after a password / backend error. */
+internal suspend fun verifyRepositoryLayout(
+    layout: RepoLayout,
+    allowCreate: Boolean,
+    open: suspend () -> Result<Unit>,
+    create: suspend () -> Result<Unit>
+): Result<Unit> = when (layout.state) {
+    RepoLayoutState.COMPLETE -> open()
+    RepoLayoutState.EMPTY -> if (allowCreate) create() else
+        Result.failure(IllegalStateException("此目录没有仓库；已有仓库模式不会新建，请确认目录"))
+    RepoLayoutState.INCOMPLETE -> Result.failure(IllegalStateException("仓库结构不完整，请检查 config / keys 和备份文件；不会自动重新初始化"))
+}

@@ -105,9 +105,6 @@ internal class SharedRepoPrefs(context: Context) : RepoPrefs {
             val remote = if (oldPath.startsWith(Keys.REMOTE_PREFIX)) oldRemotes.firstOrNull { it.id == remoteId } else null
             val location = remote?.location ?: oldPath
             repos += SavedRepo(remote?.id ?: oldPath, remote?.name ?: oldPath, location, oldPassword, remote)
-        } else if (oldPath.isNotBlank() && oldPassword.isNotEmpty()) {
-            val index = repos.indexOfFirst { it.location == oldPath }
-            if (repos[index].password.isEmpty()) repos[index] = repos[index].copy(password = oldPassword)
         }
         val defaultLocation = oldPath.takeIf { path -> repos.any { it.location == path } }
             ?: repos.firstOrNull()?.location.orEmpty()

@@ -6,78 +6,58 @@ import org.junit.Test
 
 class RepoPasswordInputTest {
     private val local = RemoteRepo(path = "/backup")
-    private val ftp = RemoteRepo(
-        protocolKey = "ftp", path = "/backups",
-        values = mapOf("host" to "nas.example", "user" to "alice", "password" to "ftp-secret")
-    )
+    private val ftp = RemoteRepo(protocolKey = "ftp", path = "/backups",
+        values = mapOf("host" to "nas.example", "user" to "alice", "password" to "ftp-secret"))
 
-    @Test fun noPasswordOverridesTypedPasswordAndStaleConfirmation() {
-        val input = RepoPasswordInput("typed-password", "stale-confirmation", noPassword = true)
-        assertEquals("", input.effectivePassword)
-        assertTrue(input.passwordsMatch)
+    @Test fun newRepositoryUsesPersistablePublicPasswordWithoutInput() {
+        val input = RepoPasswordInput("", "stale")
+        assertEquals("anonymous", input.effectivePassword)
+        assertTrue(input.allowCreate)
         assertTrue(input.canSubmit(local))
         assertTrue(input.canSubmit(ftp))
     }
 
-    @Test fun emptyPasswordWithStaleConfirmationDoesNotBlockNoPasswordMode() {
-        val input = RepoPasswordInput("", "stale", noPassword = true)
-        assertEquals("", input.effectivePassword)
-        assertTrue(input.canSubmit(local))
-        assertTrue(input.canSubmit(ftp))
+    @Test fun publicModeNeverUsesHiddenCustomInput() {
+        assertEquals("anonymous", RepoPasswordInput("old-secret", "different").effectivePassword)
     }
 
-    @Test fun ordinaryMismatchStillBlocksSubmission() {
-        val input = RepoPasswordInput("secret", "different")
-        assertEquals("secret", input.effectivePassword)
-        assertFalse(input.passwordsMatch)
-        assertFalse(input.canSubmit(local))
-        assertFalse(input.canSubmit(ftp))
-    }
-
-    @Test fun matchingPasswordsAndExistingEmptyPasswordSupportRemain() {
-        for (password in listOf("secret", "", "  ")) {
-            val input = RepoPasswordInput(password, password)
+    @Test fun savedAndImportedPasswordsKeepExactValueAndNeverCreate() {
+        for (password in listOf("anonymous", "secret", "", "  ", " a\nb ")) {
+            val mode = RepoPasswordInput.modeForSavedPassword(password)
+            val input = RepoPasswordInput(password, password, mode)
             assertEquals(password, input.effectivePassword)
+            assertFalse(input.allowCreate)
             assertTrue(input.canSubmit(local))
-            assertTrue(input.canSubmit(ftp))
+        }
+        assertEquals(RepoPasswordMode.PUBLIC_DEFAULT, RepoPasswordInput.modeForSavedPassword(null))
+        assertEquals(RepoPasswordMode.LEGACY_EMPTY, RepoPasswordInput.modeForSavedPassword(""))
+    }
+
+    @Test fun customRequiresOriginalNonemptyPasswordAndConfirmation() {
+        for ((password, confirm) in listOf("secret" to "different", "" to "")) {
+            val input = RepoPasswordInput(password, confirm, RepoPasswordMode.EXISTING_CUSTOM)
+            assertFalse(input.canSubmit(local))
+            assertFalse(input.allowCreate)
         }
     }
 
-    @Test fun togglingOffRestoresInputsAndValidation() {
-        val original = RepoPasswordInput("typed", "stale")
-        val selected = original.copy(noPassword = true)
-        assertTrue(selected.canSubmit(local))
-        val restored = selected.copy(noPassword = false)
-        assertEquals(original, restored)
-        assertEquals("typed", restored.effectivePassword)
-        assertEquals("stale", restored.confirmation)
-        assertFalse(restored.canSubmit(local))
+    @Test fun legacyEmptyIsExplicitAndIgnoresStaleText() {
+        val input = RepoPasswordInput("hidden", "stale", RepoPasswordMode.LEGACY_EMPTY)
+        assertEquals("", input.effectivePassword)
+        assertTrue(input.canSubmit(local))
+        assertFalse(input.allowCreate)
     }
 
-    @Test fun noPasswordNeverBypassesPathsCredentialsRootOrBusyGates() {
-        val input = RepoPasswordInput("", "stale", noPassword = true)
-        assertFalse(input.canSubmit(local.copy(path = "")))
-        assertFalse(input.canSubmit(ftp.copy(path = "")))
-        assertFalse(input.canSubmit(ftp.with("host", "")))
-        assertFalse(input.canSubmit(ftp.with("user", "")))
-        for (repo in listOf(local, ftp)) {
-            assertFalse(input.canSubmit(repo, enabled = false))
-            assertFalse(input.canSubmit(repo, busy = true))
-            assertTrue(input.canSubmit(repo))
+    @Test fun modesNeverBypassPathsTransportOrBusyGates() {
+        for (mode in RepoPasswordMode.entries) {
+            val input = RepoPasswordInput("secret", "secret", mode)
+            assertFalse(input.canSubmit(local.copy(path = "")))
+            assertFalse(input.canSubmit(ftp.copy(path = "")))
+            assertFalse(input.canSubmit(ftp.with("host", "")))
+            assertFalse(input.canSubmit(ftp.with("user", "")))
+            assertFalse(input.canSubmit(local, enabled = false))
+            assertFalse(input.canSubmit(ftp, busy = true))
+            assertEquals("ftp-secret", ftp["password"])
         }
-    }
-
-    @Test fun onlySavedEmptyPasswordDefaultsToNoPassword() {
-        assertFalse(RepoPasswordInput.defaultsToNoPassword(null))
-        assertFalse(RepoPasswordInput.defaultsToNoPassword("secret"))
-        assertFalse(RepoPasswordInput.defaultsToNoPassword(" "))
-        assertTrue(RepoPasswordInput.defaultsToNoPassword(""))
-    }
-
-    @Test fun repositoryPasswordModeDoesNotChangeFtpCredentials() {
-        val valuesBefore = ftp.values.toMap()
-        assertTrue(RepoPasswordInput("repo-secret", "stale", true).canSubmit(ftp))
-        assertEquals(valuesBefore, ftp.values)
-        assertEquals("ftp-secret", ftp["password"])
     }
 }
