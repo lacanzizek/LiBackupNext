@@ -15,6 +15,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class PendingBatchDto(
     val repo: String = "",
+    /** 创建批次时的本机账户；旧批次字段缺失时由加载器填当前账户。 */
+    val accountId: String = "",
     val action: String = "",
     val operationId: Long = 0,
     val origin: String = "",

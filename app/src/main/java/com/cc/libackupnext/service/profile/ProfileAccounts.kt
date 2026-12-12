@@ -41,6 +41,5 @@ object ProfileAccounts {
         )
     }
 
-    private fun repoLocation(repo: com.cc.libackupnext.data.json.ProfileRepoDto): String =
-        if (repo.protocol == "local") repo.path else "remote:${repo.id}:${repo.path.trimStart('/')}"
+    private fun repoLocation(repo: com.cc.libackupnext.data.json.ProfileRepoDto): String = repo.path
 }
