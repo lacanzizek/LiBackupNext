@@ -2,6 +2,7 @@
 
 package com.cc.libackupnext.data.json
 
+import com.cc.libackupnext.data.BackupAccount
 import com.cc.libackupnext.data.RemoteRepo
 import com.cc.libackupnext.data.SavedRepo
 import kotlinx.serialization.EncodeDefault
@@ -66,4 +67,27 @@ fun SavedRepoDto.toModel(): SavedRepo = SavedRepo(
     location = location,
     password = password,
     remote = remote?.toModel()
+)
+
+/** SharedPreferences 单账户内容快照；凭据由外层加密 ProfileDto 统一保护。 */
+@Serializable
+data class BackupAccountDto(
+    val id: String,
+    val name: String,
+    val repos: List<SavedRepoDto>,
+    val defaultLocation: String = ""
+)
+
+fun BackupAccount.toDto(): BackupAccountDto = BackupAccountDto(
+    id = id,
+    name = name,
+    repos = repos.map { it.toDto() },
+    defaultLocation = defaultLocation
+)
+
+fun BackupAccountDto.toModel(): BackupAccount = BackupAccount(
+    id = id,
+    name = name,
+    repos = repos.map { it.toModel() },
+    defaultLocation = defaultLocation
 )

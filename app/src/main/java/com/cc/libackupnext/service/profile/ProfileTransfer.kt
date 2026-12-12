@@ -3,9 +3,11 @@ package com.cc.libackupnext.service.profile
 import android.content.Context
 import android.net.Uri
 import com.cc.libackupnext.BuildConfig
+import com.cc.libackupnext.data.BackupAccount
 import com.cc.libackupnext.data.RemoteRepo
 import com.cc.libackupnext.data.SavedRepo
 import com.cc.libackupnext.data.json.ProfileDto
+import com.cc.libackupnext.data.json.ProfileAccountDto
 import com.cc.libackupnext.data.json.ProfileRepoDto
 import com.cc.libackupnext.data.json.ProfileSettingsDto
 import com.cc.libackupnext.data.prefs.AppTagsPrefs
@@ -80,6 +82,8 @@ class PrefsProfileTransfer(
                 tags = appTagsPrefs.tags.value,
                 blocklist = blocklistPrefs.keys.value,
                 settings = readSettings(),
+                accounts = repoPrefs.accounts.map { it.toProfileDto() },
+                activeAccountId = repoPrefs.activeAccountId,
                 repos = repoPrefs.savedRepos.map { it.toProfileDto() }
             )
             // 整份加密：明文只在内存里存在一下，落盘的是信封 + 密文
@@ -117,11 +121,22 @@ class PrefsProfileTransfer(
             blocklistPrefs.replace(profile.blocklist)
             writeSettings(profile.settings)
 
-            val restored = profile.repos.map { it.toSavedRepo() }
-            repoPrefs.setSavedRepos(restored)
-            repoPrefs.setRemoteRepos(restored.mapNotNull { it.remote })
+            val restoredAccounts = profile.accounts.map { it.toModel() }.ifEmpty {
+                val legacyRepos = profile.repos.map { it.toSavedRepo() }
+                listOf(BackupAccount("default", "默认账户", legacyRepos, legacyRepos.firstOrNull()?.location.orEmpty()))
+            }
+            check(repoPrefs.replaceAccounts(restoredAccounts, profile.activeAccountId)) {
+                "账户包中存在重复账户、缺失活动账户或无效的默认仓库"
+            }
         }
     }
+
+    private fun ProfileAccountDto.toModel() = BackupAccount(
+        id = id,
+        name = name,
+        repos = repos.map { it.toSavedRepo() },
+        defaultLocation = defaultLocation
+    )
 
     private fun readSettings() = ProfileSettingsDto(
         sortType = viewPrefs.sortType,

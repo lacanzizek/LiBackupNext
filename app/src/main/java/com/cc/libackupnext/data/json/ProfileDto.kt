@@ -12,8 +12,11 @@ data class ProfileDto(
     val tags: Map<String, Set<String>>,
     val blocklist: Set<String>,
     val settings: ProfileSettingsDto,
-    /** 已保存的仓库清单（含密码与远程服务凭据，靠外层加密保护）。必填。 */
-    val repos: List<ProfileRepoDto>
+    /** 新版多账户；旧版账户包缺失此字段时，由迁移层包装 repos 为「默认账户」。 */
+    val accounts: List<ProfileAccountDto> = emptyList(),
+    val activeAccountId: String = "default",
+    /** 兼容旧版单仓库账户包，导入时迁移为默认账户。 */
+    val repos: List<ProfileRepoDto> = emptyList()
 )
 
 /**
@@ -57,4 +60,13 @@ data class ProfileSettingsDto(
     val rescanMediaAfterRestore: Boolean,
     val checkUpdateOnLaunch: Boolean,
     val verboseLog: Boolean
+)
+
+/** 一个可跨设备迁移的备份账户；整个 ProfileDto 在写盘前会统一加密。 */
+@Serializable
+data class ProfileAccountDto(
+    val id: String,
+    val name: String,
+    val repos: List<ProfileRepoDto>,
+    val defaultLocation: String = ""
 )
