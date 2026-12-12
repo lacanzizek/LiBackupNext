@@ -385,7 +385,7 @@ val librcloneTasks = rustAbis.map { abi ->
         // 顺带生成的 librclone.h 由 packaging.excludes 挡在 APK 外。
         commandLine(
             goCmd, "build", "-buildmode=c-shared", "-trimpath",
-            "-ldflags=-s -w",
+            "-ldflags=-s -w -buildid=",
             // 替代 go.mod 把 rclone 指向 build 目录里的补丁副本
             "-modfile=${rcloneAltModFile.get().asFile.absolutePath}",
             "-o", out.asFile.absolutePath, "."
