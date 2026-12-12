@@ -68,14 +68,13 @@ fun RepoSetupDialog(
     var dialogPassword by remember(editing) {
         mutableStateOf(editing?.password.orEmpty())
     }
-    // 确认栏每次打开都留空：新增和编辑都必须手动再输一次才解锁初始化 / 保存
+    // 非空密码须再输一次；空密码两栏均留空。不改写已有仓库的密钥。
     var dialogConfirmPassword by remember(editing) { mutableStateOf("") }
     var isInitializing by remember { mutableStateOf(false) }
     var initError by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     // 按钮置灰和 startInit 的防御共用这一个判定，别两处各写一遍
-    val passwordsMatch = dialogPassword.isNotBlank() &&
-            dialogPassword == dialogConfirmPassword
+    val passwordsMatch = dialogPassword == dialogConfirmPassword
 
     // 本地目录浏览：先收起本弹窗，关闭时再恢复
     val pickFolder: () -> Unit = {
@@ -114,10 +113,6 @@ fun RepoSetupDialog(
         // 远程路径必须真的选过：空路径会把整个服务根当成仓库
         if (!dialogRepo.protocol.isLocal && dialogRepo.path.isBlank()) {
             AppLog.toastOnMain("请先选择远程路径")
-            return
-        }
-        if (dialogPassword.isBlank()) {
-            AppLog.toastOnMain("请先输入仓库密码")
             return
         }
         if (!passwordsMatch) {

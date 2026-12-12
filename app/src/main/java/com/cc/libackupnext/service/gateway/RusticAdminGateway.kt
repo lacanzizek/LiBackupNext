@@ -58,7 +58,7 @@ internal class RusticAdminGateway(
         return lease.use {
             val repo = repoPrefs.accountById(accountId)?.repos?.firstOrNull { it.location == location }
                 ?: return@use Result.failure(IllegalArgumentException("目标仓库不存在"))
-            if (repo.location.isBlank() || repo.password.isBlank()) return@use Result.failure(IllegalStateException("仓库位置或密码为空"))
+            if (repo.location.isBlank()) return@use Result.failure(IllegalStateException("仓库位置为空"))
             val options = try {
                 repo.remote?.let { remoteOptions(it).getOrThrow() } ?: RusticSession.EMPTY_REQUEST
             } catch (e: CancellationException) { throw e } catch (e: Exception) { return@use Result.failure(e) }
@@ -77,7 +77,6 @@ internal class RusticAdminGateway(
     override suspend fun initRepository(path: String, password: String, options: String, remote: com.cc.libackupnext.data.RemoteRepo?, switching: Boolean): Result<Unit> =
         configResult { lease ->
             require(path.isNotBlank()) { "请先选择仓库目录" }
-            require(password.isNotBlank()) { "请先输入仓库密码" }
             val result = verifyRepository(path, password, options, allowInit = !switching)
             result.onSuccess {
                 lease.commit { taskLock.mutate {
@@ -94,7 +93,6 @@ internal class RusticAdminGateway(
         configResult { lease ->
             if (!repo.protocol.isLocal) testConnection(repo).getOrElse { return@configResult Result.failure(it) }
             val options = remoteOptions(repo).getOrElse { return@configResult Result.failure(it) }
-            require(password.isNotBlank()) { "请先输入仓库密码" }
             val result = verifyRepository(repo.location, password, options, !switching)
             result.onSuccess { lease.commit { taskLock.mutate {
                 if (!switching) repoPrefs.addSavedRepo(SavedRepo.of(repo.location, password, repo, repo.name))
@@ -106,7 +104,7 @@ internal class RusticAdminGateway(
         }
 
     override suspend fun selectRepository(record: SavedRepo): Result<Unit> = configResult { lease ->
-        if (record.location.isBlank() || record.password.isBlank()) return@configResult Result.failure(IllegalStateException("仓库位置或密码为空"))
+        if (record.location.isBlank()) return@configResult Result.failure(IllegalStateException("仓库位置为空"))
         val options = record.remote?.let { remoteOptions(it).getOrElse { e -> return@configResult Result.failure(e) } } ?: RusticSession.EMPTY_REQUEST
         verifyRepository(record.location, record.password, options, false).onSuccess {
             lease.commit { taskLock.mutate {
@@ -120,7 +118,6 @@ internal class RusticAdminGateway(
     override suspend fun updateSavedRepo(old: SavedRepo, form: com.cc.libackupnext.data.RemoteRepo, password: String): Result<Unit> = configResult { lease ->
         val location = form.location
         if (location.isBlank()) return@configResult Result.failure(IllegalStateException("请先选择仓库目录"))
-        if (password.isBlank()) return@configResult Result.failure(IllegalStateException("请先输入仓库密码"))
         val remote = form.takeIf { !it.protocol.isLocal }
         val options = remote?.let { remoteOptions(it).getOrElse { e -> return@configResult Result.failure(e) } } ?: RusticSession.EMPTY_REQUEST
         val current = repoPrefs.location == old.location

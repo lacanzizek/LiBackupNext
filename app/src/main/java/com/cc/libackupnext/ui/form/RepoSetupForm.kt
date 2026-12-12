@@ -71,7 +71,7 @@ fun RepoSetupForm(
     var showProtocols by remember { mutableStateOf(false) }
     val protocol = repo.protocol
     val isLocal = protocol.isLocal
-    val passwordsMatch = password.isNotBlank() && password == confirmPassword
+    val passwordsMatch = password == confirmPassword
 
     Column(modifier = modifier.fillMaxWidth()) {
         // 服务协议 + 名称：本地和远程共用这一行
@@ -421,7 +421,7 @@ private fun RepoPasswordField(
     password: String,
     onPasswordChange: (String) -> Unit,
     enabled: Boolean,
-    label: String = "rustic 仓库密码"
+    label: String = "rustic 仓库密码（可选）"
 ) {
     val colors = MaterialTheme.colorScheme
     PasswordField(
@@ -488,7 +488,7 @@ private fun PemField(
 
 @Composable
 private fun PasswordWarning(
-    text: String = "请牢记 rustic 仓库密码，丢失后无法恢复备份。"
+    text: String = "留空使用空密码：仓库仍加密，但任何拿到仓库的人都能读取。有密码的仓库仍须输入原密码，请妥善保管。"
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),

@@ -625,11 +625,11 @@ struct RepoConfig {
 static REPO_CONFIG: Mutex<Option<RepoConfig>> = Mutex::new(None);
 static REPO_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// 空路径 / 空密码视为「没有配置」，避免拿半截凭据去开仓库。
+/// 仅空路径表示「没有配置」；空字符串是有效的仓库密码，原样交给 rustic。
 fn set_repo(path: &str, password: &str, options: BTreeMap<String, String>) {
     let generation = REPO_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     if let Ok(mut guard) = REPO_CONFIG.lock() {
-        *guard = if path.is_empty() || password.is_empty() {
+        *guard = if path.is_empty() {
             None
         } else {
             Some(RepoConfig {
@@ -4103,6 +4103,24 @@ mod tests {
         init_repo(&dir.to_string_lossy(), password, &Default::default(), true)
             .expect("首次建库应成功");
         dir
+    }
+
+    #[test]
+    fn empty_password_repository_can_be_created_and_reopened() {
+        let dir = init_temp_repo("rustic-empty-password-test", "");
+        assert!(dir.join("config").exists());
+        init_repo(&dir.to_string_lossy(), "", &Default::default(), false)
+            .expect("empty password must reopen its repository");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn empty_password_does_not_unlock_protected_repository() {
+        let dir = init_temp_repo("rustic-protected-empty-test", "right-password");
+        let error = init_repo(&dir.to_string_lossy(), "", &Default::default(), false)
+            .expect_err("empty password must not bypass repository protection");
+        assert_eq!(error.reason, Some(Reason::Password), "{}", error.message);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 密码错：config 和 key 都在、只是解不开 —— 必须报密码。
