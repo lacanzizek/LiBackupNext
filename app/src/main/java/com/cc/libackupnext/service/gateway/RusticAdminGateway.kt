@@ -160,7 +160,7 @@ internal class RusticAdminGateway(
         val failure = parseRusticReply(session.binder().initRepo(path, password, options, forceInit))
         return if (failure == null) Result.success(Unit) else {
             val readable = if (failure.reason == com.cc.libackupnext.data.FailureReason.PASSWORD)
-                failure.copy(message = "此目录已有受保护仓库，密码不匹配。请选择「连接已有加密仓库（原密码）」并输入原密码；旧版空密码仓库请选择兼容入口。未创建、重置或修改仓库。")
+                failure.copy(reason = null, message = "此目录已有受保护仓库，密码不匹配。请选择「连接已有加密仓库（原密码）」并输入原密码；旧版空密码仓库请选择兼容入口。未创建、重置或修改仓库。")
             else failure
             Result.failure(session.remote.backendFailure("initRepo", readable))
         }
