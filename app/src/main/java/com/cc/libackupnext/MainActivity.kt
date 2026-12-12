@@ -277,16 +277,16 @@ private fun AppRoot(crashRecovery: Boolean) {
                         }
                     }
                 },
-                onInitRusticRepo = { path, password, remote, enterOnSuccess ->
+                onInitRusticRepo = { path, password, remote, enterOnSuccess, allowCreate ->
                     if (!isInitializing && path.isNotBlank()) {
                         isInitializing = true
                         initError = null
                         scope.launch {
                             // 远程的位置与后端选项都由业务层派生；本地沿用用户选的目录
                             val result = if (remote != null) {
-                                admin.initRemoteRepository(remote, password)
+                                admin.initRemoteRepository(remote, password, allowCreate = allowCreate)
                             } else {
-                                admin.initRepository(path, password)
+                                admin.initRepository(path, password, allowCreate = allowCreate)
                             }
                             isInitializing = false
 

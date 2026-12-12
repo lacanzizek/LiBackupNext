@@ -21,13 +21,15 @@ interface RepoAdmin {
      * @param options rustic_backend 的后端选项 JSON；本地传 "{}"
      * @param remote 远程服务配置；非空时同步进已保存的远程仓库
      * @param switching 切换已有仓库：本地目录必须已有 config，避免误建空库
+     * @param allowCreate 只有新建 / 公开默认入口允许空目录建库；导入和旧仓库入口必须 false
      */
     suspend fun initRepository(
         path: String,
         password: String,
         options: String = "{}",
         remote: RemoteRepo? = null,
-        switching: Boolean = false
+        switching: Boolean = false,
+        allowCreate: Boolean = true
     ): Result<Unit>
 
     /**
@@ -38,7 +40,8 @@ interface RepoAdmin {
     suspend fun initRemoteRepository(
         repo: RemoteRepo,
         password: String,
-        switching: Boolean = false
+        switching: Boolean = false,
+        allowCreate: Boolean = true
     ): Result<Unit>
 
     /** 编辑已添加的仓库：校验通过才更新清单；改的是当前仓库时同步当前凭据。 */
@@ -49,7 +52,17 @@ interface RepoAdmin {
     ): Result<Unit>
 
     /** 凭据需要重新对齐（初始化成功 / 服务重启）：下次调用重新注入真源。 */
+    suspend fun selectRepository(record: SavedRepo): Result<Unit>
+
     fun invalidateCredentials()
+
+    fun accountSummaries(): List<com.cc.libackupnext.data.BackupAccountSummary>
+    fun destinations(): List<com.cc.libackupnext.data.BackupDestination>
+    fun createAccount(name: String): Result<Unit>
+    fun renameAccount(id: String, name: String): Result<Unit>
+    fun deleteAccount(id: String): Result<Unit>
+    fun selectAccount(id: String): Boolean
+    suspend fun selectDestination(accountId: String, location: String): Result<Unit>
 
     /** 从「已添加仓库」清单里移除一条（含密码），不动仓库里的备份数据。 */
     fun removeSavedRepo(location: String)

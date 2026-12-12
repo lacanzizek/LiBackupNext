@@ -36,6 +36,7 @@ import com.cc.libackupnext.ui.component.LoadingRow
 import com.cc.libackupnext.ui.di.LocalRepoAdmin
 import com.cc.libackupnext.ui.di.LocalRepoDisplay
 import com.cc.libackupnext.ui.form.RepoSetupForm
+import com.cc.libackupnext.ui.form.RepoPasswordInput
 import com.cc.libackupnext.util.AppLog
 import kotlinx.coroutines.launch
 
@@ -64,18 +65,20 @@ fun RepoSetupDialog(
     var dialogRepo by remember(editing) {
         mutableStateOf(editing?.toForm() ?: RemoteRepo())
     }
-    // 新增不预填默认密码；编辑仍带出记录里保存的真实密码（不是默认值）
+    // 新增由公开默认模式提供实际密码；编辑保留记录里的原值。
     var dialogPassword by remember(editing) {
         mutableStateOf(editing?.password.orEmpty())
     }
-    // 确认栏每次打开都留空：新增和编辑都必须手动再输一次才解锁初始化 / 保存
-    var dialogConfirmPassword by remember(editing) { mutableStateOf("") }
+    // 已存记录映射到只连接模式，空密码不能被当成新建默认密码。
+    var passwordMode by remember(editing) {
+        mutableStateOf(RepoPasswordInput.modeForSavedPassword(editing?.password))
+    }
+    var dialogConfirmPassword by remember(editing) { mutableStateOf(editing?.password.orEmpty()) }
     var isInitializing by remember { mutableStateOf(false) }
     var initError by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     // 按钮置灰和 startInit 的防御共用这一个判定，别两处各写一遍
-    val passwordsMatch = dialogPassword.isNotBlank() &&
-            dialogPassword == dialogConfirmPassword
+    val passwordInput = RepoPasswordInput(dialogPassword, dialogConfirmPassword, passwordMode)
 
     // 本地目录浏览：先收起本弹窗，关闭时再恢复
     val pickFolder: () -> Unit = {
@@ -106,7 +109,7 @@ fun RepoSetupDialog(
 
     /** 新增、编辑都在这里落地：候选值先校验，成功才写 RepoPrefs。 */
     fun startInit() {
-        if (isInitializing) return
+        if (isInitializing || testing) return
         if (!dialogRepo.isComplete()) {
             AppLog.toastOnMain(if (dialogRepo.protocol.isLocal) "请先选择仓库目录" else "请先填完远程服务配置")
             return
@@ -116,11 +119,7 @@ fun RepoSetupDialog(
             AppLog.toastOnMain("请先选择远程路径")
             return
         }
-        if (dialogPassword.isBlank()) {
-            AppLog.toastOnMain("请先输入仓库密码")
-            return
-        }
-        if (!passwordsMatch) {
+        if (!passwordInput.passwordsMatch) {
             AppLog.toastOnMain("两次输入的密码不一致")
             return
         }
@@ -130,12 +129,12 @@ fun RepoSetupDialog(
             initError = null
             val result = when {
                 editing != null ->
-                    admin.updateSavedRepo(editing, dialogRepo, dialogPassword)
+                    admin.updateSavedRepo(editing, dialogRepo, passwordInput.effectivePassword)
 
                 dialogRepo.protocol.isLocal ->
-                    admin.initRepository(dialogRepo.path, dialogPassword)
+                    admin.initRepository(dialogRepo.path, passwordInput.effectivePassword, allowCreate = passwordInput.allowCreate)
 
-                else -> admin.initRemoteRepository(dialogRepo, dialogPassword)
+                else -> admin.initRemoteRepository(dialogRepo, passwordInput.effectivePassword, allowCreate = passwordInput.allowCreate)
             }
             // 先收进度弹窗再回调：onFinished() 会把整个弹窗移出组合
             isInitializing = false
@@ -169,8 +168,7 @@ fun RepoSetupDialog(
     // 远程连接测试由业务层 initRemoteRepository 统一做，这里不再重复测连
     val submit: () -> Unit = { startInit() }
     // 远程路径没选过时按钮置灰：空路径会把整个服务根当成仓库
-    val canSubmit = !isInitializing && !testing &&
-            dialogRepo.canInit() && passwordsMatch
+    val canSubmit = passwordInput.canSubmit(dialogRepo, busy = isInitializing || testing)
 
     // 表单区高度分两种策略：
     //   远程仓库字段多（地址 / 端口 / 路径 / 用户名 / 密钥…），420dp 是准的 —— 钉死它，
@@ -238,6 +236,11 @@ fun RepoSetupDialog(
                     confirmPassword = dialogConfirmPassword,
                     onConfirmPasswordChange = {
                         dialogConfirmPassword = it
+                        initError = null
+                    },
+                    passwordMode = passwordMode,
+                    onPasswordModeChange = {
+                        passwordMode = it
                         initError = null
                     },
                     enabled = !isInitializing,
@@ -327,7 +330,7 @@ fun RepoSetupDialog(
                 ) { Text("取消") }
                 // 无背景：和取消 / 测试连接同一排文字按钮，路径没选完时置灰
                 TextButton(onClick = submit, enabled = canSubmit) {
-                    Text("初始化")
+                    Text(if (editing != null) "保存" else if (passwordInput.allowCreate) "连接 / 创建" else "连接")
                 }
             }
         }

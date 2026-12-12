@@ -1,5 +1,10 @@
 package com.cc.libackupnext.ui.form
 
+import top.yukonga.miuix.kmp.extra.SuperDropdown
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +61,8 @@ fun RepoSetupForm(
     onPasswordChange: (String) -> Unit,
     confirmPassword: String,
     onConfirmPasswordChange: (String) -> Unit,
+    passwordMode: RepoPasswordMode,
+    onPasswordModeChange: (RepoPasswordMode) -> Unit,
     enabled: Boolean,
     onPickFolder: () -> Unit,
     onBrowseRemotePath: () -> Unit,
@@ -71,7 +78,8 @@ fun RepoSetupForm(
     var showProtocols by remember { mutableStateOf(false) }
     val protocol = repo.protocol
     val isLocal = protocol.isLocal
-    val passwordsMatch = password.isNotBlank() && password == confirmPassword
+    val passwordInput = RepoPasswordInput(password, confirmPassword, passwordMode)
+    val canSubmit = passwordInput.canSubmit(repo, enabled, isTesting)
 
     Column(modifier = modifier.fillMaxWidth()) {
         // 服务协议 + 名称：本地和远程共用这一行
@@ -200,25 +208,45 @@ fun RepoSetupForm(
         }
 
         Spacer(Modifier.height(10.dp))
-        RepoPasswordField(password, onPasswordChange, enabled)
-        Spacer(Modifier.height(10.dp))
-        RepoPasswordField(
-            confirmPassword,
-            onConfirmPasswordChange,
-            enabled,
-            label = "确认 rustic 仓库密码"
-        )
-        if (confirmPassword.isNotEmpty() && confirmPassword != password) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "两次输入的密码不一致",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.error,
-                modifier = Modifier.padding(horizontal = 4.dp)
+        // Incremental Miuix adoption: keep the existing app / transport form intact.
+        MiuixTheme(colors = if (colors.background.luminance() < 0.5f)
+            darkColorScheme(primary = colors.primary) else lightColorScheme(primary = colors.primary)) {
+            SuperDropdown(
+                title = "仓库连接方式",
+                items = RepoPasswordMode.entries.map { it.label },
+                selectedIndex = passwordMode.ordinal,
+                enabled = enabled,
+                onSelectedIndexChange = { onPasswordModeChange(RepoPasswordMode.entries[it]) }
             )
         }
+        if (passwordMode == RepoPasswordMode.EXISTING_CUSTOM) {
+            Spacer(Modifier.height(10.dp))
+            RepoPasswordField(password, onPasswordChange, enabled, label = "已有仓库的原密码")
+            Spacer(Modifier.height(10.dp))
+            RepoPasswordField(confirmPassword, onConfirmPasswordChange, enabled, label = "确认原密码")
+            if (confirmPassword.isNotEmpty() && !passwordInput.passwordsMatch) {
+                Text("两次输入的密码不一致", color = colors.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         Spacer(Modifier.height(6.dp))
-        PasswordWarning()
+        PasswordWarning(when (passwordMode) {
+            RepoPasswordMode.PUBLIC_DEFAULT, RepoPasswordMode.EXISTING_PUBLIC ->
+                "使用公开默认密码 anonymous 加密，并非私密保护；任何拿到仓库且知道此公开密码的人都能读取。不会更改旧仓库密码。"
+            RepoPasswordMode.EXISTING_CUSTOM ->
+                "仅连接已有仓库，请输入原密码；不会新建仓库或更换密钥。"
+            RepoPasswordMode.LEGACY_EMPTY ->
+                "仅兼容旧版空密码仓库；仍有加密但没有密码保密性。不会新建或修改仓库。"
+        })
+        val prerequisiteHint = when {
+            isLocal && repo.path.isBlank() -> "请先选择仓库目录"
+            !isLocal && !repo.isComplete() -> "请先填完远程服务地址和所需凭据"
+            !isLocal && repo.path.isBlank() -> "请先选择远程路径"
+            else -> null
+        }
+        prerequisiteHint?.let {
+            Spacer(Modifier.height(6.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
 
         if (showActions) {
             Spacer(Modifier.height(12.dp))
@@ -226,10 +254,10 @@ fun RepoSetupForm(
             if (isLocal) {
                 Button(
                     onClick = onInit,
-                    enabled = enabled && repo.canInit() && passwordsMatch && !isTesting,
+                    enabled = canSubmit,
                     modifier = Modifier.fillMaxWidth(),
                     shape = actionShape
-                ) { Text("初始化仓库") }
+                ) { Text(if (passwordInput.allowCreate) "连接 / 创建仓库" else "连接已有仓库") }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     Button(
@@ -244,10 +272,10 @@ fun RepoSetupForm(
                     ) { Text(if (isTesting) "测试中…" else "测试连接") }
                     Button(
                         onClick = onInit,
-                        enabled = enabled && repo.canInit() && passwordsMatch && !isTesting,
+                        enabled = canSubmit,
                         modifier = Modifier.weight(1f),
                         shape = actionShape
-                    ) { Text("初始化仓库") }
+                    ) { Text(if (passwordInput.allowCreate) "连接 / 创建仓库" else "连接已有仓库") }
                 }
             }
         }
@@ -421,7 +449,7 @@ private fun RepoPasswordField(
     password: String,
     onPasswordChange: (String) -> Unit,
     enabled: Boolean,
-    label: String = "rustic 仓库密码"
+    label: String = "已有仓库的原密码"
 ) {
     val colors = MaterialTheme.colorScheme
     PasswordField(
@@ -488,7 +516,7 @@ private fun PemField(
 
 @Composable
 private fun PasswordWarning(
-    text: String = "请牢记 rustic 仓库密码，丢失后无法恢复备份。"
+    text: String
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),

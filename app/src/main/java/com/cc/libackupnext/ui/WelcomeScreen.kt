@@ -56,6 +56,8 @@ import com.cc.libackupnext.ui.di.LocalRepoAdmin
 import com.cc.libackupnext.ui.dialog.ProfileMode
 import com.cc.libackupnext.ui.dialog.ProfileTransferDialog
 import com.cc.libackupnext.ui.form.RepoSetupForm
+import com.cc.libackupnext.ui.form.RepoPasswordInput
+import com.cc.libackupnext.ui.form.RepoPasswordMode
 import com.cc.libackupnext.ui.theme.WelcomeSectionEnter
 import com.cc.libackupnext.ui.theme.WelcomeSectionExit
 import com.cc.libackupnext.ui.theme.rootCardGrantedBackground
@@ -80,7 +82,7 @@ fun WelcomeScreen(
     onRusticPasswordChange: (String) -> Unit,
     onRequestRoot: () -> Unit,
     /** 位置 / 仓库密码 / 远程配置（本地页传 null）；后端选项由业务层派生。 */
-    onInitRusticRepo: (String, String, RemoteRepo?, Boolean) -> Unit,
+    onInitRusticRepo: (String, String, RemoteRepo?, Boolean, Boolean) -> Unit,
     /** 打开通用全屏文件夹选择弹窗；选中的路径回填到当前表单。 */
     onOpenFolderPicker: (FolderPickerLauncher) -> Unit,
     onEnterApp: () -> Unit,
@@ -101,6 +103,8 @@ fun WelcomeScreen(
     // 测试连接失败的原因：内联显示在表单下方，不再用 Toast
     var testError by remember { mutableStateOf<String?>(null) }
     var confirmPassword by remember { mutableStateOf("") }
+    var passwordMode by remember { mutableStateOf(RepoPasswordMode.PUBLIC_DEFAULT) }
+    val passwordInput = RepoPasswordInput(rusticPassword, confirmPassword, passwordMode)
     val isLocal = repo.protocol.isLocal
 
     // 窗口内的两页：0 = 配置仓库，1 = 导入配置。跟手滑动，和底栏页签同一套 Pager
@@ -377,6 +381,11 @@ fun WelcomeScreen(
                                                 confirmPassword = it
                                                 testError = null
                                             },
+                                            passwordMode = passwordMode,
+                                            onPasswordModeChange = {
+                                                passwordMode = it
+                                                testError = null
+                                            },
                                             enabled = rusticEnabled && !isInitializing,
                                             onPickFolder = {
                                                 onOpenFolderPicker(
@@ -405,24 +414,35 @@ fun WelcomeScreen(
                                             onConnectedAction = { action -> runWhenConnected(action) },
                                             isTesting = testing,
                                             onInit = {
+                                                if (!passwordInput.canSubmit(
+                                                        repo, rusticEnabled, isInitializing || testing
+                                                    )) return@RepoSetupForm
                                                 testError = null
                                                 if (isLocal) {
                                                     onInitRusticRepo(
                                                         repo.path,
-                                                        rusticPassword,
+                                                        passwordInput.effectivePassword,
                                                         null,
-                                                        false
+                                                        false,
+                                                        passwordInput.allowCreate
                                                     )
                                                 } else {
                                                     onInitRusticRepo(
                                                         repo.location,
-                                                        rusticPassword,
+                                                        passwordInput.effectivePassword,
                                                         repo,
-                                                        false
+                                                        false,
+                                                        passwordInput.allowCreate
                                                     )
                                                 }
                                             }
                                         )
+
+                                        if (!hasRoot) {
+                                            Text("请先获取 Root 权限（本地和远程仓库均需要）",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.error)
+                                        }
 
                                         // 测试连接失败：和初始化失败一样留在表单里，错误原文已由 service 层精简
                                         testError?.let { message ->
@@ -565,6 +585,7 @@ fun WelcomeScreen(
                 repo = restored
                 onRusticPasswordChange(dto.password)
                 confirmPassword = dto.password
+                passwordMode = RepoPasswordInput.modeForSavedPassword(dto.password)
                 if (restored.protocol.isLocal) onRusticPathChange(restored.path)
                 testError = null
 
@@ -572,7 +593,8 @@ fun WelcomeScreen(
                     if (restored.protocol.isLocal) restored.path else restored.location,
                     dto.password,
                     if (restored.protocol.isLocal) null else restored,
-                    true
+                    true,
+                    false
                 )
             },
             onDismiss = { importUri = null },

@@ -3,10 +3,13 @@ package com.cc.libackupnext.data.prefs
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import com.cc.libackupnext.data.BackupAccount
+import com.cc.libackupnext.data.BackupAccountSummary
 import com.cc.libackupnext.data.DefaultBackupDirs
 import com.cc.libackupnext.data.MediaPath
 import com.cc.libackupnext.data.RemoteRepo
 import com.cc.libackupnext.data.SavedRepo
+import com.cc.libackupnext.data.json.BackupAccountDto
 import com.cc.libackupnext.data.json.RemoteRepoDto
 import com.cc.libackupnext.data.json.SavedRepoDto
 import com.cc.libackupnext.data.json.toDto
@@ -43,6 +46,11 @@ private object Keys {
     const val REPO_OPTIONS = "repo_options"
     const val REMOTE_REPOS = "remote_repos"
     const val SAVED_REPOS = "saved_repos"
+    const val ACCOUNTS = "backup_accounts"
+    const val ACTIVE_ACCOUNT = "active_account_id"
+    const val ACCOUNT_MIGRATED = "backup_accounts_migrated_v1"
+    const val DEFAULT_ACCOUNT_ID = "default"
+    const val DEFAULT_ACCOUNT_NAME = "默认账户"
     const val SORT_TYPE = "sort_type"
     const val SORT_REVERSE = "sort_reverse"
     const val SHOW_SYSTEM = "show_system_apps"
@@ -71,87 +79,205 @@ private object Keys {
 const val DEFAULT_RETENTION_LIMIT = 0
 
 internal class SharedRepoPrefs(context: Context) : RepoPrefs {
-
     private val prefs = PrefsFile.of(context)
 
-    override val location: String
-        get() = prefs.getString(Keys.REPO_PATH, "").orEmpty()
+    init { migrateLegacyRepositoryOnce() }
 
-    override val password: String
-        get() = prefs.getString(Keys.REPO_PASSWORD, "").orEmpty()
+    private fun decodeLegacyRepos(): List<SavedRepo> =
+        prefs.getString(Keys.SAVED_REPOS, "[]").orEmpty().parseJson<List<SavedRepoDto>>().map { it.toModel() }
 
-    override val options: String
-        get() = prefs.getString(Keys.REPO_OPTIONS, Keys.EMPTY_OPTIONS).orEmpty()
+    private fun decodeLegacyRemoteRepos(): List<RemoteRepo> =
+        prefs.getString(Keys.REMOTE_REPOS, "[]").orEmpty().parseJson<List<RemoteRepoDto>>().map { it.toModel() }
 
-    override val isRemote: Boolean get() = location.startsWith(Keys.REMOTE_PREFIX)
+    private fun decodeAccounts(): List<BackupAccount> =
+        prefs.getString(Keys.ACCOUNTS, "[]").orEmpty().parseJson<List<BackupAccountDto>>().map { it.toModel() }
 
-    override val remoteRepos: List<RemoteRepo>
-        get() = runCatching {
-            prefs.getString(Keys.REMOTE_REPOS, "[]").orEmpty()
-                .parseJson<List<RemoteRepoDto>>()
-                .map { it.toModel() }
-        }.getOrDefault(emptyList())
-
-    override val savedRepos: List<SavedRepo>
-        get() = runCatching {
-            prefs.getString(Keys.SAVED_REPOS, "[]").orEmpty()
-                .parseJson<List<SavedRepoDto>>()
-                .map { it.toModel() }
-        }.getOrDefault(emptyList())
-
-    override val currentAddress: String
-        get() = savedRepos.firstOrNull { it.location == location }?.address ?: location
-
-    override val redactedLocation: String
-        get() {
-            if (!isRemote) return location
-            val id = location.removePrefix(Keys.REMOTE_PREFIX).substringBefore(':')
-            return remoteRepos.firstOrNull { it.id == id }?.redacted() ?: "远程仓库"
+    private fun migrateLegacyRepositoryOnce() {
+        if (prefs.getBoolean(Keys.ACCOUNT_MIGRATED, false)) return
+        val repos = decodeLegacyRepos().toMutableList()
+        val oldPath = prefs.getString(Keys.REPO_PATH, "").orEmpty()
+        val oldPassword = prefs.getString(Keys.REPO_PASSWORD, "").orEmpty()
+        val oldOptions = prefs.getString(Keys.REPO_OPTIONS, Keys.EMPTY_OPTIONS).orEmpty()
+        val oldRemotes = decodeLegacyRemoteRepos()
+        // A legacy current target may never have reached saved_repos (init/save ordering).
+        if (oldPath.isNotBlank() && repos.none { it.location == oldPath }) {
+            val remoteId = oldPath.removePrefix(Keys.REMOTE_PREFIX).substringBefore(':')
+            val remote = if (oldPath.startsWith(Keys.REMOTE_PREFIX)) oldRemotes.firstOrNull { it.id == remoteId } else null
+            val location = remote?.location ?: oldPath
+            repos += SavedRepo(remote?.id ?: oldPath, remote?.name ?: oldPath, location, oldPassword, remote)
         }
-
-    override fun remoteConfigFor(location: String): RemoteRepo? {
-        if (!location.startsWith(Keys.REMOTE_PREFIX)) return null
-        val id = location.removePrefix(Keys.REMOTE_PREFIX).substringBefore(':')
-        return remoteRepos.firstOrNull { it.id == id }
+        val defaultLocation = oldPath.takeIf { path -> repos.any { it.location == path } }
+            ?: repos.firstOrNull()?.location.orEmpty()
+        val account = BackupAccount(Keys.DEFAULT_ACCOUNT_ID, Keys.DEFAULT_ACCOUNT_NAME, repos, defaultLocation)
+        writeAndActivate(listOf(account), account.id, migrated = true, legacyOptions = oldOptions)
     }
 
-    override fun save(location: String, password: String, options: String) {
-        prefs.edit {
-            putString(Keys.REPO_PATH, location)
-                .putString(Keys.REPO_PASSWORD, password)
-                .putString(Keys.REPO_OPTIONS, options)
+    override val accounts: List<BackupAccount> get() = decodeAccounts()
+    override val accountSummaries: List<BackupAccountSummary>
+        get() = accounts.map { account ->
+            BackupAccountSummary(
+                id = account.id,
+                name = account.name,
+                localCount = account.repos.count { it.remote == null },
+                cloudCount = account.repos.count { it.remote != null }
+            )
         }
+    override val activeAccountId: String
+        get() = prefs.getString(Keys.ACTIVE_ACCOUNT, Keys.DEFAULT_ACCOUNT_ID).orEmpty()
+            .takeIf { id -> accounts.any { it.id == id } } ?: accounts.firstOrNull()?.id.orEmpty()
+    override val activeAccountName: String
+        get() = accounts.firstOrNull { it.id == activeAccountId }?.name ?: Keys.DEFAULT_ACCOUNT_NAME
+
+    override fun accountById(id: String): BackupAccount? = accounts.firstOrNull { it.id == id }
+
+    private fun validAccounts(all: List<BackupAccount>, selected: String): Boolean =
+        all.isNotEmpty() && all.all { account ->
+            account.id.isNotBlank() && account.name.isNotBlank() &&
+                account.repos.map { it.location }.distinct().size == account.repos.size &&
+                (account.defaultLocation.isBlank() || account.repos.any { it.location == account.defaultLocation })
+        } && all.map { it.id }.distinct().size == all.size && all.any { it.id == selected }
+
+    private fun writeAndActivate(
+        all: List<BackupAccount>, selectedId: String, migrated: Boolean = false,
+        legacyOptions: String? = null,
+        selectedOptions: String? = null
+    ) {
+        val active = all.first { it.id == selectedId }
+        val location = active.defaultLocation.takeIf { preferred -> active.repos.any { it.location == preferred } }.orEmpty()
+        val current = active.repos.firstOrNull { it.location == location }
+        val remotes = active.repos.mapNotNull { it.remote }.distinctBy { it.id }
+        prefs.edit {
+            putString(Keys.ACCOUNTS, all.map { it.toDto() }.toJsonText())
+            putString(Keys.ACTIVE_ACCOUNT, active.id)
+            putString(Keys.REPO_PATH, location)
+            putString(Keys.REPO_PASSWORD, current?.password.orEmpty())
+            putString(Keys.REPO_OPTIONS, selectedOptions ?: legacyOptions ?: Keys.EMPTY_OPTIONS)
+            putString(Keys.SAVED_REPOS, active.repos.map { it.toDto() }.toJsonText())
+            putString(Keys.REMOTE_REPOS, remotes.map { it.toDto() }.toJsonText())
+            if (migrated) putBoolean(Keys.ACCOUNT_MIGRATED, true)
+        }
+    }
+
+    private fun writeAccounts(next: List<BackupAccount>) {
+        require(validAccounts(next, activeAccountId)) { "Invalid account set" }
+        writeAndActivate(next, activeAccountId)
+    }
+
+    private fun activate(account: BackupAccount) {
+        val all = accounts.map { if (it.id == account.id) account else it }
+        require(validAccounts(all, account.id)) { "Invalid account" }
+        writeAndActivate(all, account.id)
+    }
+
+    override fun selectAccount(id: String): Boolean {
+        val account = accountById(id) ?: return false
+        activate(account)
+        return true
+    }
+
+    override fun addAccount(account: BackupAccount): Boolean {
+        val current = accounts
+        if (account.id.isBlank() || account.name.isBlank() || current.any { it.id == account.id } ||
+            !validAccounts(current + account, activeAccountId)) return false
+        writeAndActivate(current + account, activeAccountId)
+        return true
+    }
+
+    override fun updateAccount(account: BackupAccount): Boolean {
+        val current = accounts
+        if (account.id.isBlank() || account.name.isBlank() || current.none { it.id == account.id }) return false
+        val next = current.map { if (it.id == account.id) account else it }
+        if (!validAccounts(next, activeAccountId)) return false
+        writeAndActivate(next, activeAccountId)
+        return true
+    }
+
+    override fun removeAccount(id: String): Boolean {
+        val current = accounts
+        if (current.size <= 1 || current.none { it.id == id }) return false
+        val next = current.filterNot { it.id == id }
+        val selected = if (id == activeAccountId) next.first().id else activeAccountId
+        writeAndActivate(next, selected)
+        return true
+    }
+
+    override fun replaceAccounts(all: List<BackupAccount>, activeAccountId: String): Boolean {
+        if (!validAccounts(all, activeAccountId)) return false
+        // All validation precedes the single SharedPreferences editor transaction.
+        writeAndActivate(all, activeAccountId, migrated = true)
+        return true
+    }
+
+    override fun selectRepository(location: String): Boolean {
+        val current = accounts
+        val active = current.firstOrNull { it.id == activeAccountId } ?: return false
+        val selected = active.repos.firstOrNull { it.location == location } ?: return false
+        val updated = active.copy(defaultLocation = location)
+        writeAndActivate(current.map { if (it.id == active.id) updated else it }, active.id)
+        return true
+    }
+
+    private fun active(): BackupAccount? = accountById(activeAccountId)
+    override val location: String get() = active()?.defaultLocation.orEmpty()
+    override val password: String get() = active()?.repos?.firstOrNull { it.location == location }?.password.orEmpty()
+    override val options: String get() = prefs.getString(Keys.REPO_OPTIONS, Keys.EMPTY_OPTIONS).orEmpty()
+    override val isRemote: Boolean get() = location.startsWith(Keys.REMOTE_PREFIX)
+    override val remoteRepos: List<RemoteRepo> get() = active()?.repos?.mapNotNull { it.remote }.orEmpty()
+    override val savedRepos: List<SavedRepo> get() = active()?.repos.orEmpty()
+    override val currentAddress: String get() = savedRepos.firstOrNull { it.location == location }?.address ?: location
+    override val redactedLocation: String get() = if (!isRemote) location else {
+        val id = location.removePrefix(Keys.REMOTE_PREFIX).substringBefore(':')
+        remoteRepos.firstOrNull { it.id == id }?.redacted() ?: "远程仓库"
+    }
+    override fun remoteConfigFor(location: String): RemoteRepo? =
+        if (!location.startsWith(Keys.REMOTE_PREFIX)) null else remoteRepos.firstOrNull {
+            it.id == location.removePrefix(Keys.REMOTE_PREFIX).substringBefore(':')
+        }
+
+    override fun save(location: String, password: String, options: String) {
+        val current = accounts.firstOrNull { it.id == activeAccountId } ?: return
+        val index = current.repos.indexOfFirst { it.location == location }
+        if (index < 0) {
+            // Older init callers save before addSavedRepo; keep credentials instead of dropping them.
+            if (location.isBlank()) return
+            val id = location.removePrefix(Keys.REMOTE_PREFIX).substringBefore(':')
+            val remote = if (location.startsWith(Keys.REMOTE_PREFIX))
+                current.repos.firstOrNull { it.remote?.id == id }?.remote?.let { form ->
+                    form.copy(path = location.removePrefix("remote:$id:"))
+                } else null
+            val record = SavedRepo(remote?.id ?: location, remote?.name ?: location, location, password, remote)
+            val next = current.repos.filterNot { it.location == location } + record
+            val updated = current.copy(repos = next, defaultLocation = location)
+            if (validAccounts(accounts.map { if (it.id == current.id) updated else it }, current.id))
+                writeAndActivate(accounts.map { if (it.id == current.id) updated else it }, current.id)
+            return
+        }
+        val updated = current.copy(
+            repos = current.repos.mapIndexed { i, repo -> if (i == index) repo.copy(password = password) else repo },
+            defaultLocation = location
+        )
+        writeAndActivate(accounts.map { if (it.id == current.id) updated else it }, current.id, selectedOptions = options)
     }
 
     override fun setRemoteRepos(repos: List<RemoteRepo>) {
-        prefs.edit {
-            putString(Keys.REMOTE_REPOS, repos.map { it.toDto() }.toJsonText())
+        val merged = savedRepos.map { saved ->
+            val replacement = repos.firstOrNull { it.id == saved.remote?.id }
+            if (replacement == null) saved else saved.copy(remote = replacement)
         }
+        updateAccount(requireNotNull(active()).copy(repos = merged))
     }
 
-    override fun setSavedRepos(repos: List<SavedRepo>) = writeSavedRepos(repos)
-
-    override fun addSavedRepo(record: SavedRepo) {
-        writeSavedRepos(savedRepos.filter { it.location != record.location } + record)
+    override fun setSavedRepos(repos: List<SavedRepo>) {
+        val current = requireNotNull(active())
+        updateAccount(current.copy(repos = repos,
+            defaultLocation = current.defaultLocation.takeIf { path -> repos.any { it.location == path } }
+                ?: repos.firstOrNull()?.location.orEmpty()))
     }
 
-    override fun replaceSavedRepo(oldLocation: String, record: SavedRepo) {
-        writeSavedRepos(
-            savedRepos.filter {
-                it.location != oldLocation && it.location != record.location
-            } + record
-        )
-    }
-
-    override fun removeSavedRepo(location: String) {
-        writeSavedRepos(savedRepos.filter { it.location != location })
-    }
-
-    private fun writeSavedRepos(list: List<SavedRepo>) {
-        prefs.edit {
-            putString(Keys.SAVED_REPOS, list.map { it.toDto() }.toJsonText())
-        }
-    }
+    override fun addSavedRepo(record: SavedRepo) = setSavedRepos(savedRepos.filterNot { it.location == record.location } + record)
+    override fun replaceSavedRepo(oldLocation: String, record: SavedRepo) =
+        setSavedRepos(savedRepos.filterNot { it.location == oldLocation || it.location == record.location } + record)
+    override fun removeSavedRepo(location: String) = setSavedRepos(savedRepos.filterNot { it.location == location })
 }
 
 internal class SharedViewPrefs(context: Context) : ViewPrefs {

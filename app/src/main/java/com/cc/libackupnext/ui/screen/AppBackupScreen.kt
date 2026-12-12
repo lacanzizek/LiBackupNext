@@ -77,6 +77,7 @@ import com.cc.libackupnext.ui.di.LocalRepoReader
 import com.cc.libackupnext.ui.di.LocalRepoWriter
 import com.cc.libackupnext.ui.di.LocalRestoreUseCase
 import com.cc.libackupnext.ui.dialog.AddToBlocklistDialog
+import com.cc.libackupnext.ui.dialog.BackupDestinationDialog
 import com.cc.libackupnext.ui.dialog.BackupHelpDialog
 import com.cc.libackupnext.ui.dialog.BackupProgressDialog
 import com.cc.libackupnext.ui.dialog.EditTagsDialog
@@ -227,6 +228,7 @@ fun AppBackupScreen(
 
     // ==================== 备份 ====================
     var showBackupOptions by remember { mutableStateOf(false) }
+    var showDestinationPicker by remember { mutableStateOf(false) }
     // 备份弹窗里勾了哪些内容：默认全勾（换目标时要重置，否则会带上上一个目标的勾选）
     var backupGroups by remember(target) { mutableStateOf(target.kinds.toSet()) }
     var showBackupProgress by remember { mutableStateOf(false) }
@@ -376,6 +378,8 @@ fun AppBackupScreen(
         operationId: Long = System.currentTimeMillis(),
         resume: Boolean = false
     ) {
+        val taskLease = com.cc.libackupnext.service.gateway.RepositoryTaskLock.shared.tryAcquire()
+            ?: run { AppLog.toastOnMain("仓库正在忙，请稍后重试"); return }
         // 冻结这次勾选和要覆盖的那条备份；失败时留着，从 tab 页「继续未完成」原样重跑
         if (!resume) {
             viewModel.setPending(
@@ -462,7 +466,7 @@ fun AppBackupScreen(
                     AppLog.e("备份", "远程仓库连接中断", outcome.error)
                 }
             }
-        }
+        }.invokeOnCompletion { taskLease.close() }
     }
 
     /** 开始备份：先关选项弹窗，再打开不可关闭的进度弹窗。 */
@@ -805,7 +809,10 @@ fun AppBackupScreen(
                             isUninstalled = isUninstalled,
                             latestVersion = entries.firstOrNull()?.version,
                             onAction = { perform(it) },
-                            onBackup = { showBackupOptions = true },
+                            onBackup = {
+                                if (managingTime == null) showDestinationPicker = true
+                                else showBackupOptions = true
+                            },
                             subtitle = if (target.isFixed) {
                                 target.countText(systemCounts)
                             } else {
@@ -953,6 +960,19 @@ fun AppBackupScreen(
             onDismiss = { editingEntry = null },
             onRemove = { applyDescription(entry, null) },
             onConfirm = { applyDescription(entry, noteInput.trim().ifBlank { null }) }
+        )
+    }
+
+    if (showDestinationPicker) {
+        BackupDestinationDialog(
+            onDismiss = { showDestinationPicker = false },
+            onSelected = {
+                showDestinationPicker = false
+                viewModel.clearPending()
+                backupGroups = target.kinds.toSet()
+                reloadKey++
+                showBackupOptions = true
+            }
         )
     }
 

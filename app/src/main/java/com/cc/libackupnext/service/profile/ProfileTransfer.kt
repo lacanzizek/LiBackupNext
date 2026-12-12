@@ -3,9 +3,11 @@ package com.cc.libackupnext.service.profile
 import android.content.Context
 import android.net.Uri
 import com.cc.libackupnext.BuildConfig
+import com.cc.libackupnext.data.BackupAccount
 import com.cc.libackupnext.data.RemoteRepo
 import com.cc.libackupnext.data.SavedRepo
 import com.cc.libackupnext.data.json.ProfileDto
+import com.cc.libackupnext.data.json.ProfileAccountDto
 import com.cc.libackupnext.data.json.ProfileRepoDto
 import com.cc.libackupnext.data.json.ProfileSettingsDto
 import com.cc.libackupnext.data.prefs.AppTagsPrefs
@@ -14,6 +16,7 @@ import com.cc.libackupnext.data.prefs.BlocklistPrefs
 import com.cc.libackupnext.data.prefs.RepoPrefs
 import com.cc.libackupnext.data.prefs.ViewPrefs
 import com.cc.libackupnext.data.protocol.LocalProtocol
+import com.cc.libackupnext.service.gateway.RepositoryTaskLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -69,7 +72,8 @@ class PrefsProfileTransfer(
     private val blocklistPrefs: BlocklistPrefs,
     private val viewPrefs: ViewPrefs,
     private val backupPrefs: BackupPrefs,
-    private val repoPrefs: RepoPrefs
+    private val repoPrefs: RepoPrefs,
+    private val repositoryTaskLock: RepositoryTaskLock
 ) : ProfileTransfer {
 
     override suspend fun export(uri: Uri, password: CharArray): Result<Unit> = runCatching {
@@ -80,6 +84,8 @@ class PrefsProfileTransfer(
                 tags = appTagsPrefs.tags.value,
                 blocklist = blocklistPrefs.keys.value,
                 settings = readSettings(),
+                accounts = repoPrefs.accounts.map { it.toProfileDto() },
+                activeAccountId = repoPrefs.activeAccountId,
                 repos = repoPrefs.savedRepos.map { it.toProfileDto() }
             )
             // 整份加密：明文只在内存里存在一下，落盘的是信封 + 密文
@@ -112,16 +118,27 @@ class PrefsProfileTransfer(
 
     override suspend fun apply(profile: ProfileDto): Result<Unit> = runCatching {
         withContext(Dispatchers.IO) {
-            // 两个 replace 都是一次写盘、一次发值：不会先清空再涨回来
-            appTagsPrefs.replace(profile.tags)
-            blocklistPrefs.replace(profile.blocklist)
-            writeSettings(profile.settings)
-
-            val restored = profile.repos.map { it.toSavedRepo() }
-            repoPrefs.setSavedRepos(restored)
-            repoPrefs.setRemoteRepos(restored.mapNotNull { it.remote })
+            // Validate/migrate the entire payload before the first setting is changed.
+            val normalized = ProfileAccounts.normalize(profile)
+                ?: error("账户包结构无效，未应用任何设置")
+            repositoryTaskLock.mutate {
+                val restoredAccounts = normalized.accounts.map { it.toModel() }
+                check(repoPrefs.replaceAccounts(restoredAccounts, normalized.activeAccountId)) {
+                    "账户包中存在重复账户、缺失活动账户或无效的默认仓库"
+                }
+                appTagsPrefs.replace(normalized.tags)
+                blocklistPrefs.replace(normalized.blocklist)
+                writeSettings(normalized.settings)
+            }
         }
     }
+
+    private fun ProfileAccountDto.toModel() = BackupAccount(
+        id = id,
+        name = name,
+        repos = repos.map { it.toSavedRepo() },
+        defaultLocation = defaultLocation
+    )
 
     private fun readSettings() = ProfileSettingsDto(
         sortType = viewPrefs.sortType,
@@ -163,6 +180,13 @@ class PrefsProfileTransfer(
 }
 
 // ==================== 仓库清单 <-> DTO ====================
+
+private fun BackupAccount.toProfileDto(): ProfileAccountDto = ProfileAccountDto(
+    id = id,
+    name = name,
+    repos = repos.map { it.toProfileDto() },
+    defaultLocation = defaultLocation
+)
 
 private fun SavedRepo.toProfileDto(): ProfileRepoDto {
     val form = remote ?: RemoteRepo(

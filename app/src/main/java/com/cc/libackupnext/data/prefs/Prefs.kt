@@ -1,5 +1,6 @@
 package com.cc.libackupnext.data.prefs
 
+import com.cc.libackupnext.data.BackupAccount
 import com.cc.libackupnext.data.RemoteRepo
 import com.cc.libackupnext.data.SavedRepo
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,9 @@ import kotlinx.coroutines.flow.StateFlow
  * 但没有任何理由能读到密码。单独一个接口，让 UI 层在类型上就拿不到凭据。
  */
 interface RepoDisplay {
+    val activeAccountId: String
+    val activeAccountName: String
+    val accountSummaries: List<com.cc.libackupnext.data.BackupAccountSummary>
 
     /** 已初始化成功的仓库位置：本地文件系统路径，或逻辑标识 `remote:<id>:<path>`。 */
     val location: String
@@ -45,6 +49,21 @@ interface RepoDisplay {
  * 仓库位置和密码由用户决定，产品不代选；这里只负责存取，不做任何默认值推断。
  */
 interface RepoPrefs : RepoDisplay {
+
+    /** 设备上可用的账户仅展示基本资料；账户包和仓库凭据留在 service 层。 */
+    val accounts: List<BackupAccount>
+    override val activeAccountId: String
+    override val activeAccountName: String
+    fun accountById(id: String): BackupAccount?
+    fun selectAccount(id: String): Boolean
+    fun addAccount(account: BackupAccount): Boolean
+    fun updateAccount(account: BackupAccount): Boolean
+    fun removeAccount(id: String): Boolean
+    /** 整体替换可迁移账户；只在完整解密 / 校验之后调用。 */
+    fun replaceAccounts(accounts: List<BackupAccount>, activeAccountId: String): Boolean
+
+    /** 选择账户内默认目标；切换前应校验仓库，成功后才持久化。 */
+    fun selectRepository(location: String): Boolean
 
     val password: String
 

@@ -54,8 +54,11 @@ object ProfileCodec {
         encodeDefaults = true
     }
 
-    fun encode(profile: ProfileDto): String =
-        FileJson.encodeToString(ProfileDto.serializer(), profile)
+    fun encode(profile: ProfileDto): String {
+        val active = profile.accounts.firstOrNull { it.id == profile.activeAccountId }
+        val compatible = profile.copy(repos = active?.repos ?: profile.repos)
+        return FileJson.encodeToString(ProfileDto.serializer(), compatible)
+    }
 
     /**
      * @param currentSchema 当前应用的 versionCode；比它新的文件一律拒绝。
@@ -80,6 +83,8 @@ object ProfileCodec {
             FileJson.decodeFromString(ProfileDto.serializer(), text)
         }.getOrNull() ?: return ProfileDecode.Failed(ProfileError.INCOMPLETE)
 
-        return ProfileDecode.Ok(profile)
+        // 账户结构 / 引用不完整时同样视为 INCOMPLETE，绝不返回半个配置
+        ProfileAccounts.normalize(profile)?.let { return ProfileDecode.Ok(it) }
+        return ProfileDecode.Failed(ProfileError.INCOMPLETE)
     }
 }
