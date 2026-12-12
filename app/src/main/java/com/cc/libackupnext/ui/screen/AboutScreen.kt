@@ -260,14 +260,35 @@ fun AboutScreen(
                     SettingsCard(
                         shape = shape,
                         title = AppLinks.OWNER,
-                        subtitle = "开发者",
+                        subtitle = "上游开发者",
                         trailing = {
                             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                LinkIcon(Icons.Filled.Code, "项目主页") {
-                                    openUrl(AppLinks.PROJECT_URL)
+                                LinkIcon(Icons.Filled.Code, "上游项目主页") {
+                                    openUrl(AppLinks.UPSTREAM_PROJECT_URL)
                                 }
                                 LinkIcon(Icons.Filled.Person, "GitHub 主页") {
-                                    openUrl(AppLinks.OWNER_URL)
+                                    openUrl(AppLinks.UPSTREAM_OWNER_URL)
+                                }
+                            }
+                        }
+                    )
+                }
+            )
+
+            CardGroup(
+                "Fork 维护",
+                { shape ->
+                    SettingsCard(
+                        shape = shape,
+                        title = AppLinks.MAINTAINER,
+                        subtitle = "Fork 维护者 · 更新与发布",
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                LinkIcon(Icons.Filled.Code, "Fork 项目主页") {
+                                    openUrl(AppLinks.PROJECT_URL)
+                                }
+                                LinkIcon(Icons.Filled.Person, "维护者 GitHub 主页") {
+                                    openUrl(AppLinks.MAINTAINER_URL)
                                 }
                             }
                         }
