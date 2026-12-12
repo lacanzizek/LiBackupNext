@@ -167,7 +167,7 @@ class TargetSpecsTest {
         val counts = mapOf(SnapshotKind.WIFI to 12, SnapshotKind.CONTACTS to 34)
 
         assertEquals("12 个网络", TargetSpecs.of(BackupTarget.WIFI).countText(counts))
-        assertEquals("共 34 个", TargetSpecs.of(BackupTarget.CONTACTS).countText(counts))
+        assertEquals("34 个联系人", TargetSpecs.of(BackupTarget.CONTACTS).countText(counts))
     }
 
     @Test
