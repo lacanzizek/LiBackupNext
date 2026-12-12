@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.cc.libackupnext.data.BackupAccount
+import com.cc.libackupnext.data.BackupAccountSummary
 import com.cc.libackupnext.data.DefaultBackupDirs
 import com.cc.libackupnext.data.MediaPath
 import com.cc.libackupnext.data.RemoteRepo
@@ -115,6 +116,15 @@ internal class SharedRepoPrefs(context: Context) : RepoPrefs {
     }
 
     override val accounts: List<BackupAccount> get() = decodeAccounts()
+    override val accountSummaries: List<BackupAccountSummary>
+        get() = accounts.map { account ->
+            BackupAccountSummary(
+                id = account.id,
+                name = account.name,
+                localCount = account.repos.count { it.remote == null },
+                cloudCount = account.repos.count { it.remote != null }
+            )
+        }
     override val activeAccountId: String
         get() = prefs.getString(Keys.ACTIVE_ACCOUNT, Keys.DEFAULT_ACCOUNT_ID).orEmpty()
             .takeIf { id -> accounts.any { it.id == id } } ?: accounts.firstOrNull()?.id.orEmpty()

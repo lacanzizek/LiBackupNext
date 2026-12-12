@@ -51,11 +51,13 @@ class RepositoryTaskLock {
         private val mode: Mode
     ) : Closeable {
         @Volatile
-        internal var closed: Boolean = false
-            private set
+        private var closed: Boolean = false
 
-        @Synchronized
-        internal fun isClosed(): Boolean = closed
+        internal fun isClosed(): Boolean = synchronized(this) { closed }
+
+        internal fun markClosed(): Boolean = synchronized(this) {
+            if (closed) false else { closed = true; true }
+        }
 
         /** Explicitly authorize preference mutations after configuration verification. */
         fun <T> commit(block: () -> T): T = owner.commit(this, mode, block)
@@ -79,13 +81,5 @@ class RepositoryTaskLock {
                 commitThread = null
             }
         }
-    }
-
-    private fun Lease.isClosed(): Boolean = closedState()
-    private fun Lease.closedState(): Boolean = closed
-    private fun Lease.markClosed(): Boolean {
-        if (closed) return false
-        closed = true
-        return true
     }
 }

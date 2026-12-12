@@ -52,8 +52,8 @@ interface RepoPrefs : RepoDisplay {
 
     /** 设备上可用的账户仅展示基本资料；账户包和仓库凭据留在 service 层。 */
     val accounts: List<BackupAccount>
-    val activeAccountId: String
-    val activeAccountName: String
+    override val activeAccountId: String
+    override val activeAccountName: String
     fun accountById(id: String): BackupAccount?
     fun selectAccount(id: String): Boolean
     fun addAccount(account: BackupAccount): Boolean
