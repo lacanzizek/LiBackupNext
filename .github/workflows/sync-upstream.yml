@@ -1,0 +1,60 @@
+name: Sync FTP branch from upstream
+
+on:
+  schedule:
+    # Daily at 03:17 UTC; GitHub Actions may delay scheduled jobs.
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sync-upstream-feature-ftp
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Fetch upstream and FTP branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ftp
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Merge upstream master safely
+        id: merge
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add upstream https://github.com/CCCC-L/LiBackupNext.git
+          git fetch upstream master
+          git fetch origin feature/ftp
+          git checkout feature/ftp
+          git reset --hard origin/feature/ftp
+
+          if git merge-base --is-ancestor upstream/master HEAD; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            echo 'FTP branch is already up to date with upstream/master.'
+            exit 0
+          fi
+
+          # Keep merge conflict resolution explicit; never overwrite FTP changes.
+          if ! git merge --no-ff --no-edit upstream/master; then
+            git merge --abort || true
+            echo '::error::Upstream merge conflict. No changes were pushed; resolve manually and rerun.'
+            exit 1
+          fi
+
+          git push origin HEAD:refs/heads/feature/ftp
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+          echo "Synced through $(git rev-parse --short upstream/master)."
+      - name: Rebuild FTP test APK after upstream changes
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ftp-apk.yml --repo "$GITHUB_REPOSITORY" --ref feature/ftp
