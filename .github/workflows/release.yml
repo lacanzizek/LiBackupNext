@@ -144,16 +144,20 @@ jobs:
             APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
             "$APKSIGNER" sign \
               --ks /tmp/release.keystore \
+              --ks-type PKCS12 \
               --ks-pass "pass:$KEYSTORE_PASSWORD" \
               --key-pass "pass:$KEY_PASSWORD" \
               --ks-key-alias "$KEY_ALIAS" \
               --out "$OUT" "$IN"
+            "$APKSIGNER" verify --print-certs "$OUT" > /tmp/apk-signing.txt 2>&1 \
+              || { cat /tmp/apk-signing.txt; exit 1; }
+            cat /tmp/apk-signing.txt
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            # 没配 secrets 也能出包，只是装不上（Android 要求签名）
-            cp "$IN" "$OUT"
+            # 发布通道已签名化：缺密钥直接失败，避免发出装不上的 APK
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::未配置签名 secrets，产物是未签名 APK"
+            echo "::error::发布 Release 必须配置 KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD"
+            exit 1
           fi
 
           sha256sum "$OUT" | tee "$OUT.sha256"
