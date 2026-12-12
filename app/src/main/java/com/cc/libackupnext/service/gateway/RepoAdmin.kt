@@ -49,6 +49,8 @@ interface RepoAdmin {
     ): Result<Unit>
 
     /** 凭据需要重新对齐（初始化成功 / 服务重启）：下次调用重新注入真源。 */
+    suspend fun selectRepository(record: SavedRepo): Result<Unit>
+
     fun invalidateCredentials()
 
     /** 从「已添加仓库」清单里移除一条（含密码），不动仓库里的备份数据。 */

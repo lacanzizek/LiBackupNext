@@ -26,6 +26,20 @@ internal class RusticAdminGateway(
     private val repoPrefs: RepoPrefs,
 ) : RepoAdmin {
 
+    override suspend fun selectRepository(record: SavedRepo): Result<Unit> = withContext(Dispatchers.IO) {
+        if (record.location.isBlank() || record.password.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("仓库位置或密码为空"))
+        }
+        val options = record.remote?.let { remoteOptions(it).getOrElse { error ->
+            return@withContext Result.failure(error)
+        } } ?: EMPTY_REQUEST
+        verifyRepository(record.location, record.password, options, allowInit = false).onSuccess {
+            repoPrefs.save(record.location, record.password, if (record.remote == null) options else EMPTY_REQUEST)
+            record.remote?.let(::syncRemoteRepos)
+            session.invalidateCredentials()
+        }
+    }
+
     override fun invalidateCredentials() {
         session.invalidateCredentials()
     }

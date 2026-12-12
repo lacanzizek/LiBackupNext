@@ -55,6 +55,7 @@ interface RepoPrefs : RepoDisplay {
     fun selectAccount(id: String): Boolean
     fun addAccount(account: BackupAccount): Boolean
     fun updateAccount(account: BackupAccount): Boolean
+    fun removeAccount(id: String): Boolean
     /** 整体替换可迁移账户；只在完整解密 / 校验之后调用。 */
     fun replaceAccounts(accounts: List<BackupAccount>, activeAccountId: String): Boolean
 

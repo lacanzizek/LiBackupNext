@@ -123,7 +123,12 @@ class PrefsProfileTransfer(
 
             val restoredAccounts = profile.accounts.map { it.toModel() }.ifEmpty {
                 val legacyRepos = profile.repos.map { it.toSavedRepo() }
-                listOf(BackupAccount("default", "默认账户", legacyRepos, legacyRepos.firstOrNull()?.location.orEmpty()))
+                listOf(BackupAccount(
+                    ProfileAccounts.DEFAULT_ACCOUNT_ID,
+                    ProfileAccounts.DEFAULT_ACCOUNT_NAME,
+                    legacyRepos,
+                    legacyRepos.firstOrNull()?.location.orEmpty()
+                ))
             }
             check(repoPrefs.replaceAccounts(restoredAccounts, profile.activeAccountId)) {
                 "账户包中存在重复账户、缺失活动账户或无效的默认仓库"
