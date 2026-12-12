@@ -248,6 +248,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && steps.ver.outputs.version || github.ref_name }}
+          target_commitish: ${{ github.sha }}
           name: LiBackupNext v${{ steps.ver.outputs.version }}
           body_path: release-body.md
           files: |
