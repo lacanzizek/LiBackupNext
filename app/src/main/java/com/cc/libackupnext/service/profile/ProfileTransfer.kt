@@ -184,6 +184,13 @@ class PrefsProfileTransfer(
 
 // ==================== 仓库清单 <-> DTO ====================
 
+private fun BackupAccount.toProfileDto(): ProfileAccountDto = ProfileAccountDto(
+    id = id,
+    name = name,
+    repos = repos.map { it.toProfileDto() },
+    defaultLocation = defaultLocation
+)
+
 private fun SavedRepo.toProfileDto(): ProfileRepoDto {
     val form = remote ?: RemoteRepo(
         id = id,

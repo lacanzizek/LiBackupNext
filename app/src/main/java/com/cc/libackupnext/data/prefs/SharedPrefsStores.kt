@@ -97,7 +97,7 @@ internal class SharedRepoPrefs(context: Context) : RepoPrefs {
     override val activeAccountName: String
         get() = accounts.firstOrNull { it.id == activeAccountId }?.name ?: Keys.DEFAULT_ACCOUNT_NAME
 
-    private fun accountById(id: String): BackupAccount? = accounts.firstOrNull { it.id == id }
+    override fun accountById(id: String): BackupAccount? = accounts.firstOrNull { it.id == id }
 
     private fun writeAccounts(next: List<BackupAccount>) {
         prefs.edit { putString(Keys.ACCOUNTS, next.map { it.toDto() }.toJsonText()) }
