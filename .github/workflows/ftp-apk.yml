@@ -1,9 +1,10 @@
-name: FTP Test APK
+name: FTP Release APK size evaluation
 
 on:
   push:
     branches:
       - 'feature/ftp'
+      - 'release'
   workflow_dispatch:
 
 permissions:
@@ -59,22 +60,34 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - uses: gradle/actions/setup-gradle@v4
-      - name: Unit tests and signed debug APK
+      - name: Unit tests and optimized arm64 Release APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug \
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease \
             -PrustAbis=arm64-v8a \
-            -PversionName=1.7.3-ftp-test -PversionCode=10703 \
+            -PversionName=1.7.3-ftp-size -PversionCode=10703 \
             --no-daemon --stacktrace
-      - name: Prepare APK and checksum
+      - name: Prepare optimized APK and checksum
         run: |
           mkdir -p ftp-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk ftp-artifacts/LiBackupNext-1.7.3-ftp-test-arm64.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ftp-artifacts/LiBackupNext-1.7.3-ftp-size-arm64-unsigned.apk
           cd ftp-artifacts
           sha256sum *.apk > SHA256SUMS.txt
+      - name: Report optimized APK and native library sizes
+        run: |
+          python3 - <<'PY'
+          import os, zipfile
+          apk='ftp-artifacts/LiBackupNext-1.7.3-ftp-size-arm64-unsigned.apk'
+          with zipfile.ZipFile(apk) as z:
+              for item in z.infolist():
+                  if item.filename.endswith('.so'):
+                      print(f'{item.filename}: APK {item.compress_size:,} B; installed {item.file_size:,} B')
+          print(f'Release APK total: {os.path.getsize(apk):,} B')
+          PY
+          (cd ftp-artifacts && sha256sum -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: LiBackupNext-FTP-test-arm64
+          name: LiBackupNext-FTP-release-size-arm64
           path: ftp-artifacts/
           retention-days: 14
       - name: Upload test reports
